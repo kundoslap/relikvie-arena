@@ -36,7 +36,7 @@ export const CLASSES={
     relic:'Relikvie výhně: hoření dává dvojnásobné poškození a ohnivé oblasti jsou o polovinu větší na 20 s.',bars:[.6,.55,.85,.7]},
   cryo:{name:'Kryonik',hero:'Sia Mrazivá',lore:'Strážkyně Ledového archivu, která mrazem zastaví každý útok.',role:'Mráz a zastavení',color:0xc3b5ff,css:'#c3b5ff',hp:258,speed:8.6,def:.14,atk:26,tech:30,pref:10,
     talent:'Podchlazení',talentDesc:'Každý třetí zásah základním útokem do stejného soupeře ho zpomalí o 40 % na 1 s.',
-    basic:{type:'shot',name:'Ledová střepina',dmg:16,rate:.44,speed:40,range:19,size:1.3,dot:{kind:'shock',dps:4,t:2}},
+    basic:{type:'shot',name:'Ledová střepina',dmg:18,rate:.44,speed:40,range:19,size:1.3,dot:{kind:'shock',dps:4,t:2}},
     skills:[{name:'Mrazivý kužel',cost:30,cd:7,icon:'frostcone',desc:'Kužel mrazu do 7 m před tebou: 100 % TECH a zpomalení o 40 % na 1,5 s.'},
             {name:'Ledový krunýř',cost:30,cd:12,icon:'iceshield',desc:'Štít 70 pro tebe a štít 75 pro spojence do 8 m.'},
             {name:'Kryomina',cost:30,cd:10,icon:'icemine',desc:'Mina dopadne až 14 m daleko a po 0,7 s vybuchne do 3 m: 90 % TECH a zmrazení na 0,7 s.'}],
@@ -93,6 +93,18 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zb',title:'Nová mapa: Kyselinová rafinerie',items:[
+    'Nová mapa pro Arénu, Ovládnutí a Konvoj relikvie. Přes střední bod se pomalu otáčí dlouhé rameno, takže kdo bod drží, musí před ním uhýbat nebo ho proskočit úskokem.',
+    'Uprostřed obou bočních bodů je plamenná tryska, která každých 7 s na 2 s vzplane. Bod se tak dá držet jen z kraje.',
+    'Na křídlech jezdí posuvné lasery a mezi nimi vedou dva protisměrné pásy, které tě odvezou na jednu nebo druhou stranu.']},
+  {id:'2026-12za',title:'Větší pole vozu v Konvoji',items:[
+    'Konvoj relikvie: u vozu se teď počítá každý do 8 m (dřív 6 m). Kruh kolem vozu je větší, takže se o vůz dá bojovat i z odstupu a jeden tank ho tolik neucpe.',
+    'V zápasech botů vyhrával Strážce v Konvoji 64 %, teď asi 58 %. Hákař si polepšil ze 42 % na 48 %.',
+    'Žhář zůstává v Konvoji silný (asi 66 %). Oslabit ho nechceme, protože v Aréně vyhrává jen kolem 45 %. Napřed se podíváme, jak to vypadá v zápasech hráčů.']},
+  {id:'2026-12z',title:'Silnější Kryonik',items:[
+    'Kryonik: Ledová střepina dává 18 poškození místo 16. Kryonik měl zdaleka nejslabší základní útok (asi 36 za sekundu, ostatní 45 až 60), teď má asi 41.',
+    'V zápasech botů vyhrává Kryonik v Aréně 56 % místo 46 %, v Konvoji 39 % místo asi 32 % a v Souboji 58 % místo 43 %. V Ovládnutí, Relikviobalu a Únosu zůstal kolem 40 %.',
+    'Silnější střepinu (19) jsme zkoušeli, ale v Souboji pak Kryonik vyhrával 65 %.']},
   {id:'2026-12y',title:'Náhledy map a silnější Technik v honičce',items:[
     'Náhledy map: každá mapa má snímek celé arény shora. Je vidět ve výběru mapy na kartě Hrát, v lobby u vybrané mapy a u každé mapy při hlasování v rychlé hře.',
     'Technik: 265 HP místo 245. Obnova teď spojence na 2,5 s zrychlí o 20 %, zato léčí 18 HP/s místo 22. Mor nanitů dává 42 % TECH za sekundu místo 50 %.',
@@ -976,6 +988,15 @@ export const MAPS={
     belts:[{b:[-21,-18,-9,-14],v:[3,0]},{b:[9,14,21,18],v:[-3,0]}],
     hazards:[],bases:[{x:-27,z:0},{x:27,z:0}],points:[{x:0,z:0},{x:-16,z:-16},{x:16,z:16}],bossAt:{x:10,z:0},
     theme:{floor:0x100b16,gridA:[1,.6,.2],gridB:[.7,.35,1],accent:0xffb03d,fog:0x07040b,sky:[0x07040b,0x24123a],pillar:'box',amb:'embers',ambColor:0xffb03d,rim:0xffb03d,skyline:[0xffb03d,0xb06bff,0xff4f7a,0x3fb8ff]}},
+  // Kyselinová rafinerie: a long arm sweeps the middle point, the side points have a vent right in the middle,
+  // two lasers slide along the flanks and belts run in opposite directions between them (point-symmetric)
+  refinery:{name:'Kyselinová rafinerie',desc:'Rafinerie s dlouhým otáčivým ramenem přes střední bod, plamennými tryskami uprostřed bočních bodů, posuvnými lasery na křídlech a protisměrnými pásy.',r:34,
+    pillars:[[-9,-14,1.6],[9,14,1.6],[-9,14,1.6],[9,-14,1.6],[-20,-12,1.8],[20,12,1.8],[-20,12,1.8],[20,-12,1.8]],
+    sweepers:[{x:0,z:0,len:6.5,spd:.55,ph:0,dps:40},{x:-14,z:0,len:3,ang:0,mv:[0,6],spd:.7,ph:0,dps:40},{x:14,z:0,len:3,ang:0,mv:[0,-6],spd:.7,ph:0,dps:40}],
+    vents:[{x:0,z:-18,r:1.8,per:7,on:2,ph:0,dps:50},{x:0,z:18,r:1.8,per:7,on:2,ph:3.5,dps:50}],
+    belts:[{b:[-12,8,12,10.5],v:[3,0]},{b:[-12,-10.5,12,-8],v:[-3,0]}],
+    hazards:[],bases:[{x:-27,z:0},{x:27,z:0}],points:[{x:0,z:0},{x:0,z:-18},{x:0,z:18}],bossAt:{x:10,z:0},
+    theme:{floor:0x08140c,gridA:[.45,1,.35],gridB:[1,.85,.2],accent:0x9dff5d,fog:0x030a05,sky:[0x030a05,0x123a1a],pillar:'box',amb:'embers',ambColor:0x9dff5d,rim:0x9dff5d,skyline:[0x9dff5d,0xffd23f,0x3fffd2,0xb06bff]}},
   ice:{name:'Mrazivý stadion',desc:'Kratší a širší hřiště s dopravními pásy na křídlech, posuvnými lasery před brankami, dvěma otáčivými rameny a plamennými tryskami. Jen pro Relikviobal.',r:44,ballOnly:true,
     field:{hx:ICE.hx,hz:ICE.hz},goals:{x:ICE.hx,w:ICE.goal,depth:ICE.depth},...icePitch(),
     sweepers:[{x:-14,z:-6,len:4.5,spd:1,ph:0,dps:40},{x:14,z:6,len:4.5,spd:1,ph:0,dps:40},{x:-27,z:0,len:2.5,ang:0,mv:[0,7],spd:.9,ph:0,dps:40},{x:27,z:0,len:2.5,ang:0,mv:[0,-7],spd:.9,ph:0,dps:40}],
@@ -1035,9 +1056,9 @@ export const onPeak=(map,u)=>{const P=map.levels?.find(L=>L.peak);return!!P&&hei
 
 // ---------- modes ----------
 export const MODES={
-  arena:{name:'Aréna',desc:'3 proti 3. Body za zničení soupeřů a za relikvii ve středu. Vyhrává 20 bodů.',pvp:true,maps:['core','forge','archive','observ','citadel','storm','yard'],max:6,win:20},
-  control:{name:'Ovládnutí',desc:'3 proti 3 o tři body. Každý držený bod přidává skóre, vyhrává 100.',pvp:true,maps:['core','forge','archive','observ','citadel','storm','yard'],max:6,win:100},
-  convoy:{name:'Konvoj relikvie',desc:'3 proti 3 o vznášející se vůz s relikvií ve středu. Trať vede napříč arénou a každý tým má na jednom jejím konci svůj cíl. Vůz jede k cíli toho týmu, který má u vozu víc hrdinů. Vyhrává, kdo ho dotlačí na konec, jinak ten, na čí straně stojí, když dojde čas.',pvp:true,maps:['core','forge','archive','observ','storm','yard'],max:6,win:100,fixedWin:true},
+  arena:{name:'Aréna',desc:'3 proti 3. Body za zničení soupeřů a za relikvii ve středu. Vyhrává 20 bodů.',pvp:true,maps:['core','forge','archive','observ','citadel','storm','yard','refinery'],max:6,win:20},
+  control:{name:'Ovládnutí',desc:'3 proti 3 o tři body. Každý držený bod přidává skóre, vyhrává 100.',pvp:true,maps:['core','forge','archive','observ','citadel','storm','yard','refinery'],max:6,win:100},
+  convoy:{name:'Konvoj relikvie',desc:'3 proti 3 o vznášející se vůz s relikvií ve středu. Trať vede napříč arénou a každý tým má na jednom jejím konci svůj cíl. Vůz jede k cíli toho týmu, který má u vozu víc hrdinů. Vyhrává, kdo ho dotlačí na konec, jinak ten, na čí straně stojí, když dojde čas.',pvp:true,maps:['core','forge','archive','observ','storm','yard','refinery'],max:6,win:100,fixedWin:true},
   relicball:{name:'Relikviobal',desc:'3 proti 3 na hřišti plném překážek a pohyblivých pastí. Seber relikvii ve středu a doběhni s ní do soupeřovy branky, nebo ji pravým tlačítkem hoď. Kdo ji nese, pustí ji, když padne, když ho něco omráčí, nebo když rychle ztratí velký kus zdraví. Vyhrává 5 gólů.',pvp:true,maps:['pitch','ice'],max:6,win:5},
   ctf:{name:'Únos relikvie',desc:'3 proti 3 v Pevnosti relikvií nebo v Neonovém přístavu. Ukradni soupeřovu relikvii a dones ji ke své, která musí být doma. Vyhrávají 3 únosy, při remíze rozhodne prodloužení.',pvp:true,maps:['bastion','harbor'],max:6,win:3},
   mutant:{name:'Mutace týdne',desc:'3 proti 3 podle pravidel Arény, ale s dvěma mutacemi, které se mění každé pondělí. Vyhrává 20 bodů.',pvp:true,mutators:true,maps:['core','forge','archive','observ','citadel','storm'],max:6,win:20},

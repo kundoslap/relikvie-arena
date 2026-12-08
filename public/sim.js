@@ -1408,7 +1408,7 @@ function updPoints(M,dt){
 // `idle` seconds alone drifts back towards the middle. The score is how far it got on each side (100 = the end, a win);
 // at the time limit the side it stands on wins. It slows down the further it gets (`slow` at the very end). Every 25 %
 // is a checkpoint: announced, a capture for the pushers, and the cart stands still for `hold` s so the defenders can regroup.
-export const CONVOY={shield:.5,r:6,spd:.45,extra:.2,contest:.6,slow:.35,hold:6,back:.25,idle:6,margin:12};
+export const CONVOY={shield:.5,r:8,spd:.45,extra:.2,contest:.6,slow:.35,hold:6,back:.25,idle:6,margin:12};
 // The track bends smoothly around pillars standing on it: a pillar in the +z half pushes it to +x, one in the −z half
 // to −x, so the track is the same for both teams (the maps are symmetric through the middle).
 export function newCart(map){const b=map.bases,x0=(b[0].x+b[1].x)/2,z0=(b[0].z+b[1].z)/2,L=map.r-CONVOY.margin;
