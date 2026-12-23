@@ -1,13 +1,9 @@
 // Relikvie Aréna — client. Renders snapshots from the simulation (local for training, the server for online play).
 import './i18n.js';
 import * as THREE from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import * as S from './sim.js';
-import {buildHero,buildNpc,buildBoss,buildArena,HDR,DISC_GEO} from './models.js';
+import {buildHero,buildNpc,buildBoss,buildArena,HDR} from './models.js';
+import {Pipeline,FX_GEO,LOOKS,mapEnv,shellMat,areaMat} from './gfx.js';
 import * as Hub from './hub.js';
 import {svg,esc} from './hub.js';
 import * as Social from './social.js';
@@ -26,24 +22,17 @@ const ICE_GEO=new THREE.IcosahedronGeometry(1.05,0),ICE_MAT=new THREE.MeshStanda
 
 // ---------- renderer ----------
 const hiQ=Cfg.quality()==='high';
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
 const pixelRatio=()=>Math.min(devicePixelRatio,hiQ?2:1.25)*Cfg.get('scale');
 renderer.setPixelRatio(pixelRatio());
-renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled=hiQ;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 $('#stage').appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x04060c);
 scene.fog=new THREE.Fog(0x04060c,52,130);
-const envTex=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),.04).texture;
-scene.environment=envTex;
 const camera=new THREE.PerspectiveCamera(46,1,.1,500);
-const composer=new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene,camera));
-const bloomPass=new UnrealBloomPass(new THREE.Vector2(1,1),hiQ?.65:.5,.4,.7);composer.addPass(bloomPass);bloomPass.enabled=Cfg.get('bloom');
-// the glow is soft anyway: computing it at half resolution looks the same and costs about a quarter
-{const set=bloomPass.setSize.bind(bloomPass);bloomPass.setSize=(w,h)=>set(Math.max(1,Math.round(w/2)),Math.max(1,Math.round(h/2)))}
-composer.addPass(new OutputPass());
+// MSAA, bloom, tone mapping and colour grading (gfx.js)
+const composer=new Pipeline(renderer,scene,camera,hiQ);composer.bloom=Cfg.get('bloom');
 // a phone held upright sees little to the sides: pull the camera back so about 11 m stay visible left and right (a shot reaches ~20 m)
 const portraitZoom=()=>camera.aspect<1?Math.min(2,Math.max(1,.85/camera.aspect)):1;
 // a phone held sideways sees little in height: the camera goes a bit further out so the fight around you fits
@@ -52,8 +41,8 @@ function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);compose
 addEventListener('resize',resize);resize();
 // settings that apply at once: resolution, bloom, names over units
 function applyCfg(){
-  if(Math.abs(renderer.getPixelRatio()-pixelRatio())>.001){renderer.setPixelRatio(pixelRatio());composer.setPixelRatio?.(pixelRatio());resize()}
-  bloomPass.enabled=Cfg.get('bloom');G.slotsFor='';document.body.classList.toggle('nonames',!Cfg.get('names'));$('#fps').hidden=!Cfg.get('fps');
+  if(Math.abs(renderer.getPixelRatio()-pixelRatio())>.001){renderer.setPixelRatio(pixelRatio());composer.setPixelRatio(pixelRatio());resize()}
+  composer.bloom=Cfg.get('bloom');G.slotsFor='';document.body.classList.toggle('nonames',!Cfg.get('names'));$('#fps').hidden=!Cfg.get('fps');
   applyTeamColors();
 }
 Cfg.onChange(applyCfg);
@@ -73,10 +62,10 @@ function applyTeamColors(){
 let arena=null,LV=null;
 // the ground height under a point: 0 everywhere except on maps with levels (Neonová citadela)
 const gy=(x,z)=>LV?S.heightAt(LV,x,z):0;
-function setMap(key){if(!MAPS[key])key='core';LV=MAPS[key].levels?MAPS[key]:null;if(arena&&arena.mapKey===key)return;arena?.dispose();arena=buildArena(scene,key,hiQ);singlePass(arena.group)}
+function setMap(key){if(!MAPS[key])key='core';LV=MAPS[key].levels?MAPS[key]:null;if(arena&&arena.mapKey===key)return;arena?.dispose();arena=buildArena(scene,key,hiQ,renderer);singlePass(arena.group)}
 const relicMesh=new THREE.Group(),relicLight=new THREE.PointLight(0xffc66d,0,16,1.3);
 relicMesh.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.55,0),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,2.6)})));
-relicMesh.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.95,1),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,1.4),wireframe:true,transparent:true,opacity:.5})));
+relicMesh.add(new THREE.Mesh(new THREE.SphereGeometry(.95,24,16),shellMat(0xffc66d,1.8)));
 relicMesh.position.y=1.6;relicMesh.visible=false;scene.add(relicMesh);relicLight.position.y=2.2;scene.add(relicLight);
 
 // ---------- particles & fx ----------
@@ -93,42 +82,45 @@ function updParts(dt){let n=0;
   for(const q of parts){const k=q.l/q.m;pPos[n*3]=q.x;pPos[n*3+1]=q.y;pPos[n*3+2]=q.z;pCol[n*3]=q.r*k;pCol[n*3+1]=q.g*k;pCol[n*3+2]=q.b*k;n++}
   pGeo.setDrawRange(0,n);pGeo.attributes.position.needsUpdate=true;pGeo.attributes.color.needsUpdate=true}
 let fxList=[];
-const RING_GEO=new THREE.RingGeometry(.86,1,64),SECTOR_GEO=new THREE.RingGeometry(.35,1,24,1,-Math.PI/2-.95,1.9);
-const BEAM_GEO=new THREE.CylinderGeometry(1,1,1,8,1,true),DOME_GEO=new THREE.IcosahedronGeometry(1,2),WALL_GEO=new THREE.CylinderGeometry(1,1,1.4,96,1,true);
+// soft shapes with the fade in their vertex colours (drawn with fxMat), and plain ones (drawn with addMat)
+const RING_GEO=FX_GEO.ring,DISC_GEO=FX_GEO.disc,SECTOR_GEO=FX_GEO.sector,COL_GEO=FX_GEO.column,WALL_GEO=FX_GEO.wall,PROJ_GEO=FX_GEO.bolt;
+const BEAM_GEO=new THREE.CylinderGeometry(1,1,1,8,1,true),DOME_GEO=new THREE.SphereGeometry(1,40,24),AREA_GEO=new THREE.CircleGeometry(1,48);
 const BOX_Z=new THREE.BoxGeometry(1,1,1).translate(0,0,.5);
+for(const g of [BEAM_GEO,DOME_GEO,AREA_GEO,BOX_Z,...Object.values(FX_GEO)])g.userData.shared=true;
 // Short effects reuse their materials: a brand-new material makes three.js work out its shader setup again on first
 // draw, which with dozens of rings and flashes a second was the biggest single cost of a frame.
-const matPool={a:[],w:[]};
-const addMat=(color,k=2.4,extra={})=>{const key=extra.wireframe?'w':'a',m=matPool[key].pop();
-  if(m){m.color.copy(HDR(color,k));m.opacity=1;return m}
-  return new THREE.MeshBasicMaterial({color:HDR(color,k),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,...extra})};
+const matPool={a:[],v:[],w:[],s:[],z:[]};
+const pooled=(key,color,k,make)=>{const m=matPool[key].pop();if(m){m.color.copy(HDR(color,k));m.opacity=1;return m}const n=make();n.userData.pool=key;return n};
+const addMat=(color,k=2.4,extra={})=>pooled(extra.wireframe?'w':extra.vertexColors?'v':'a',color,k,()=>new THREE.MeshBasicMaterial({color:HDR(color,k),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,...extra}));
+const fxMat=(color,k=2.4)=>addMat(color,k,{vertexColors:true});
+const domeMat=(color,k=1.6)=>pooled('s',color,k,()=>shellMat(color,k)),zoneMat=(color,k=1.2)=>pooled('z',color,k,()=>areaMat(color,k));
 // three.js draws a transparent double-sided material twice a frame (back faces, then front faces) and re-checks its shader
 // both times; for glowing neon parts one pass looks the same. Models and maps get the flag when they are built and
 // a sweep once a second catches anything added later.
 function singlePass(root){root.traverse(o=>{const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):null;
   if(ms)for(const m of ms)if(m.transparent&&m.side===THREE.DoubleSide&&!m.forceSinglePass)m.forceSinglePass=true})}
 // a finished effect or object gives its material back: shared ones stay, effect materials go to the pool
-function releaseMat(m){if(!m||m.userData.shared)return;if(m.transparent&&m.blending===THREE.AdditiveBlending){const P=matPool[m.wireframe?'w':'a'];if(P.length<200){P.push(m);return}}m.dispose()}
+function releaseMat(m){if(!m||m.userData.shared)return;const P=matPool[m.userData.pool];if(P&&P.length<200)P.push(m);else m.dispose()}
 // projectiles: one sphere and one material per colour for all of them, instead of new ones for every shot
-const PROJ_GEO=new THREE.SphereGeometry(.17,10,8),projMats=new Map();
-function projMat(c){let m=projMats.get(c);if(!m){m=new THREE.MeshBasicMaterial({color:HDR(c,3.2)});m.userData.shared=true;projMats.set(c,m)}return m}
+const projMats=new Map();
+function projMat(c){let m=projMats.get(c);if(!m){m=new THREE.MeshBasicMaterial({color:HDR(c,3),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});m.userData.shared=true;projMats.set(c,m)}return m}
 function addFx(obj,dur,upd){if(LV)obj.position.y+=gy(obj.position.x,obj.position.z);scene.add(obj);fxList.push({obj,t:0,dur,upd})}
 function dropFx(f){scene.remove(f.obj);f.obj.traverse(o=>releaseMat(o.material))}
 function updFx(dt){for(let i=fxList.length-1;i>=0;i--){const f=fxList[i];f.t+=dt;const k=f.t/f.dur;if(k>=1){dropFx(f);fxList.splice(i,1);continue}f.upd(k,f.obj)}}
-function ringFx(p,color,r0,r1,dur=.45,op=1){const m=new THREE.Mesh(RING_GEO,addMat(color));m.rotation.x=-Math.PI/2;m.position.set(p.x,.1,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r0+(r1-r0)*(1-(1-k)**3));o.material.opacity=op*(1-k)})}
-function discFx(p,color,r,dur=.35){const m=new THREE.Mesh(DISC_GEO,addMat(color,1.2));m.rotation.x=-Math.PI/2;m.position.set(p.x,.06,p.z);m.scale.setScalar(r);addFx(m,dur,(k,o)=>{o.material.opacity=.5*(1-k)})}
+function ringFx(p,color,r0,r1,dur=.45,op=1){const m=new THREE.Mesh(RING_GEO,fxMat(color));m.rotation.x=-Math.PI/2;m.position.set(p.x,.1,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r0+(r1-r0)*(1-(1-k)**3));o.material.opacity=op*(1-k)})}
+function discFx(p,color,r,dur=.35){const m=new THREE.Mesh(DISC_GEO,fxMat(color,1.5));m.rotation.x=-Math.PI/2;m.position.set(p.x,.06,p.z);m.scale.setScalar(r);addFx(m,dur,(k,o)=>{o.material.opacity=.7*(1-k)**1.5})}
 function beamFx(a,b,color,w=.1,dur=.25){const m=new THREE.Mesh(BEAM_GEO,addMat(color,3));m.position.copy(a).add(b).multiplyScalar(.5);m.scale.set(w,a.distanceTo(b),w);
   m.quaternion.setFromUnitVectors(new V3(0,1,0),b.clone().sub(a).normalize());addFx(m,dur,(k,o)=>{o.material.opacity=1-k;o.scale.x=o.scale.z=w*(1-k*.7)})}
 function boltFx(a,b,color){let p=a.clone();for(let i=1;i<=6;i++){const q=a.clone().lerp(b,i/6);if(i<6)q.add(new V3(rnd(-.5,.5),rnd(-.4,.4),rnd(-.5,.5)));beamFx(p,q,color,.07,.3);p=q}}
-function columnFx(p,color){beamFx(new V3(p.x,0,p.z),new V3(p.x,16,p.z),color,.45,.45);beamFx(new V3(p.x,0,p.z),new V3(p.x,16,p.z),0xffffff,.12,.3)}
-function domeFx(p,color,r,dur=.8){const m=new THREE.Mesh(DOME_GEO,addMat(color,1.6,{wireframe:true}));m.position.set(p.x,0,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r*(.4+.6*Math.min(1,k*3)));o.material.opacity=.7*(1-k)})}
-function arcFx(p,face,color,range){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,addMat(color,1.8));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,.7,p.z);g.rotation.y=face;m.scale.setScalar(range);addFx(g,.18,(k,o)=>{o.children[0].material.opacity=.8*(1-k)})}
-function slashFx(p,face,color,tilt){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,addMat(color,2.6));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,1.1,p.z);g.rotation.set(tilt,face,0);m.scale.setScalar(2.6);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=1-k;o.rotation.y=face+k*.6*Math.sign(tilt||1)})}
+function columnFx(p,color){for(const [c,w,d,k] of [[color,1.1,.55,1.1],[color,.4,.45,2.2],[0xffffff,.12,.3,2.4]]){const m=new THREE.Mesh(COL_GEO,fxMat(c,k));m.position.set(p.x,7,p.z);m.scale.set(w,14,w);addFx(m,d,(q,o)=>{o.material.opacity=1-q;o.scale.x=o.scale.z=w*(1-q*.6)})}}
+function domeFx(p,color,r,dur=.8){const m=new THREE.Mesh(DOME_GEO,domeMat(color,2.4));m.position.set(p.x,0,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r*(.4+.6*Math.min(1,k*3)));o.material.opacity=.7*(1-k)})}
+function arcFx(p,face,color,range){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,fxMat(color,1.8));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,.7,p.z);g.rotation.y=face;m.scale.setScalar(range);addFx(g,.18,(k,o)=>{o.children[0].material.opacity=.8*(1-k)})}
+function slashFx(p,face,color,tilt){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,fxMat(color,2.6));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,1.1,p.z);g.rotation.set(tilt,face,0);m.scale.setScalar(2.6);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=1-k;o.rotation.y=face+k*.6*Math.sign(tilt||1)})}
 function teleFx(e){
   const col=0xff3355;
   if(e.sh==='c'){const g=new THREE.Group();g.position.set(e.x,.09,e.z);
-    const edge=new THREE.Mesh(RING_GEO,addMat(col,1.8));edge.rotation.x=-Math.PI/2;edge.scale.setScalar(e.r);
-    const fill=new THREE.Mesh(DISC_GEO,addMat(col,.9));fill.rotation.x=-Math.PI/2;g.add(edge,fill);
+    const edge=new THREE.Mesh(RING_GEO,fxMat(col,1.8));edge.rotation.x=-Math.PI/2;edge.scale.setScalar(e.r);
+    const fill=new THREE.Mesh(DISC_GEO,fxMat(col,.9));fill.rotation.x=-Math.PI/2;g.add(edge,fill);
     addFx(g,e.d,k=>{fill.scale.setScalar(Math.max(.01,e.r*k));fill.material.opacity=.18+.25*k;edge.material.opacity=.55+.45*Math.abs(Math.sin(k*18))})}
   else{const dx=e.x2-e.x,dz=e.z2-e.z,L=Math.hypot(dx,dz)||1,g=new THREE.Group();g.position.set(e.x,.09,e.z);g.rotation.y=Math.atan2(dx,dz);
     const frame=new THREE.Mesh(BOX_Z,addMat(col,.7));frame.scale.set(e.w,.02,L);
@@ -175,7 +167,7 @@ function ensureView(info){
   v.name=info.n;v.mh=info.mh;v.bot=info.b;v.bar.n.textContent=info.n;
   v.bar.el.className=`ub t${info.t}${info.kind!=='h'?' npc':info.b?'':' human'}${info.i===G.you?' mine':''}`;
 }
-function dropView(v){if(v.bombMesh){scene.remove(v.bombMesh);v.bombMesh.material.dispose()}scene.remove(v.model.root);v.model.root.traverse(o=>{if(o===v.model.ice)return;if(o.geometry&&o.geometry!==DISC_GEO)o.geometry.dispose();o.material&&o.material.dispose()});v.bar.el.remove();views.delete(v.id)}
+function dropView(v){if(v.bombMesh){scene.remove(v.bombMesh);v.bombMesh.material.dispose()}scene.remove(v.model.root);v.model.root.traverse(o=>{if(o===v.model.ice)return;if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();o.material&&o.material.dispose()});v.bar.el.remove();views.delete(v.id)}
 function onRoster(list){
   G.roster=new Map(list.map(u=>[u.i,u]));
   for(const u of list)ensureView(u);
@@ -189,10 +181,10 @@ function buildFlags(info){
   const map=MAPS[info.map];
   (map.flags||map.bases).forEach((h,team)=>{const c=TEAM_COL[team];
     const stand=new THREE.Group();stand.position.set(h.x,.08,h.z);
-    const ring=new THREE.Mesh(RING_GEO,addMat(c,1.8));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(S.CTF.score);
-    const beam=new THREE.Mesh(BEAM_GEO,addMat(c,.7));beam.scale.set(.18,12,.18);beam.position.y=6;stand.add(ring,beam);scene.add(stand);
+    const ring=new THREE.Mesh(RING_GEO,fxMat(c,1.8));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(S.CTF.score);
+    const beam=new THREE.Mesh(COL_GEO,fxMat(c,.7));beam.scale.set(.18,12,.18);beam.position.y=6;stand.add(ring,beam);scene.add(stand);
     const relic=new THREE.Group();relic.add(new THREE.Mesh(new THREE.OctahedronGeometry(.5,0),new THREE.MeshBasicMaterial({color:HDR(c,2.6)})));
-    relic.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.85,1),new THREE.MeshBasicMaterial({color:HDR(c,1.4),wireframe:true,transparent:true,opacity:.5})));
+    relic.add(new THREE.Mesh(new THREE.SphereGeometry(.85,24,16),shellMat(c,1.8)));
     const light=new THREE.PointLight(c,8,12,1.4);relic.add(light);relic.position.set(h.x,1.5,h.z);scene.add(relic);
     flagMeshes.push({team,stand,relic,ring})});
 }
@@ -207,10 +199,10 @@ function updFlagMeshes(t){
 // Eliminace: a red wall and a line on the floor mark the closing circle
 let elimWall=null;
 function buildElimWall(info){
-  if(elimWall){scene.remove(elimWall.g);for(const m of [elimWall.wall,elimWall.ring]){m.geometry.dispose();m.material.dispose()}elimWall=null}
+  if(elimWall){scene.remove(elimWall.g);for(const m of [elimWall.wall,elimWall.ring]){if(!m.geometry.userData.shared)m.geometry.dispose();m.material.dispose()}elimWall=null}
   if(info.mode!=='elim')return;
   const R=MAPS[info.map].r,g=new THREE.Group();
-  const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,5,128,1,true),addMat(0xff3f5e,.45));wall.position.y=2.5;
+  const wall=new THREE.Mesh(WALL_GEO,fxMat(0xff3f5e,.9));wall.position.y=2.5;wall.scale.y=3.6;
   const ring=new THREE.Mesh(new THREE.RingGeometry(.985,1,128),addMat(0xff3f5e,2.2));ring.rotation.x=-Math.PI/2;ring.position.y=.1;
   g.add(wall,ring);g.visible=false;scene.add(g);elimWall={g,wall,ring,R,cur:R};
 }
@@ -225,12 +217,12 @@ function removeCart(){if(!cartMesh)return;scene.remove(cartMesh.g);scene.remove(
 function buildCart(info){
   removeCart();if(info.mode!=='convoy')return;
   const C=S.newCart(MAPS[info.map]),g=new THREE.Group(),track=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.BoxGeometry(2.4,.45,1.5),new THREE.MeshStandardMaterial({color:0x1b2236,metalness:.6,roughness:.35,emissive:0x0c1426}));body.position.y=.75;
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.4,.45,1.5),new THREE.MeshStandardMaterial({color:0x4a5676,metalness:.6,roughness:.35,emissive:0x0c1426}));body.position.y=.75;
   const rim=new THREE.Mesh(new THREE.BoxGeometry(2.5,.08,1.6),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,2)}));rim.position.y=1;
-  const under=new THREE.Mesh(DISC_GEO,addMat(0xffc66d,1.2));under.rotation.x=-Math.PI/2;under.scale.setScalar(1.3);under.position.y=.12;
+  const under=new THREE.Mesh(DISC_GEO,fxMat(0xffc66d,1.2));under.rotation.x=-Math.PI/2;under.scale.setScalar(1.3);under.position.y=.12;
   const relic=new THREE.Group();relic.add(new THREE.Mesh(new THREE.OctahedronGeometry(.45,0),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,2.6)})));
-  relic.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.75,1),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,1.4),wireframe:true,transparent:true,opacity:.5})));relic.position.y=1.85;
-  const ring=new THREE.Mesh(RING_GEO,addMat(0xffc66d,1.4));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(S.CONVOY.r);ring.position.y=.09;
+  relic.add(new THREE.Mesh(new THREE.SphereGeometry(.75,24,16),shellMat(0xffc66d,1.8)));relic.position.y=1.85;
+  const ring=new THREE.Mesh(RING_GEO,fxMat(0xffc66d,1.4));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(S.CONVOY.r);ring.position.y=.09;
   const light=new THREE.PointLight(0xffc66d,7,12,1.4);light.position.y=2.2;
   const hover=new THREE.Group();hover.add(body,rim,relic,light);g.add(hover,under,ring);g.position.set(C.x,gy(C.x,C.z),C.z);scene.add(g);
   // the track as a thin ribbon along the bent path
@@ -240,8 +232,8 @@ function buildCart(info){
   const line=new THREE.Mesh(rg,addMat(0xffc66d,.9));line.material.opacity=.45;track.add(line);
   // each end in the colour of the team that scores by pushing the cart there (team 0 pushes to +L)
   for(const team of [0,1]){const e=S.cartAt(C,team?-C.L:C.L),c=TEAM_COL[team];
-    const er=new THREE.Mesh(RING_GEO,addMat(c,1.8));er.rotation.x=-Math.PI/2;er.scale.setScalar(1.8);er.position.set(e.x,.08,e.z);
-    const beam=new THREE.Mesh(BEAM_GEO,addMat(c,.7));beam.scale.set(.15,8,.15);beam.position.set(e.x,4,e.z);track.add(er,beam)}
+    const er=new THREE.Mesh(RING_GEO,fxMat(c,1.8));er.rotation.x=-Math.PI/2;er.scale.setScalar(1.8);er.position.set(e.x,.08,e.z);
+    const beam=new THREE.Mesh(COL_GEO,fxMat(c,.7));beam.scale.set(.15,8,.15);beam.position.set(e.x,4,e.z);track.add(er,beam)}
   for(const k of [-3,-2,-1,1,2,3]){const tick=new THREE.Mesh(new THREE.PlaneGeometry(1.1,.12),addMat(0xffc66d,1));tick.rotation.x=-Math.PI/2;const p=S.cartAt(C,k*C.L/4);tick.position.set(p.x,.07,p.z);track.add(tick)}
   scene.add(track);cartMesh={g,hover,relic,ring,track,s:0,C};
 }
@@ -259,11 +251,11 @@ function chevronTex(col){const c=document.createElement('canvas');c.width=c.heig
   for(const o of [10,34]){x.beginPath();x.moveTo(o,14);x.lineTo(o+16,32);x.lineTo(o,50);x.stroke()}
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
 function buildTraps(map){
-  const dark=new THREE.MeshStandardMaterial({color:0x14161e,metalness:.8,roughness:.45});
+  const dark=new THREE.MeshStandardMaterial({color:0x3a4152,metalness:.7,roughness:.45});
   for(const V of map.vents||[]){const g=new THREE.Group();g.position.set(V.x,0,V.z);
     const plate=new THREE.Mesh(new THREE.CylinderGeometry(V.r,V.r+.15,.12,24),dark);plate.position.y=.06;
     const grate=new THREE.Mesh(new THREE.RingGeometry(V.r*.25,V.r*.85,6,2),addMat(0xff8a3d,.8));grate.rotation.x=-Math.PI/2;grate.position.y=.14;
-    const ring=new THREE.Mesh(RING_GEO,addMat(0xff8a3d,1.8));ring.rotation.x=-Math.PI/2;ring.position.y=.15;ring.scale.setScalar(V.r);
+    const ring=new THREE.Mesh(RING_GEO,fxMat(0xff8a3d,1.8));ring.rotation.x=-Math.PI/2;ring.position.y=.15;ring.scale.setScalar(V.r);
     const fire=new THREE.Mesh(new THREE.ConeGeometry(V.r*.95,4.6,18,1,true),addMat(0xff5a10,.9)),core=new THREE.Mesh(new THREE.ConeGeometry(V.r*.45,3.2,12,1,true),addMat(0xffb04a,1.2));fire.material.opacity=.55;core.material.opacity=.7;
     fire.position.y=2.3;core.position.y=1.6;fire.visible=core.visible=false;
     const light=new THREE.PointLight(0xff7a2a,0,11,1.5);light.position.y=1.6;
@@ -294,22 +286,22 @@ function buildBall(info){
     // a sliding gate: a floor rail with a post at each end (static) and the bar with an emitter at both ends (moving)
     if(W.mv){const rail=new THREE.Group(),c=Math.cos(W.ang||0),s=Math.sin(W.ang||0),L=Math.hypot(...W.mv),ra=Math.atan2(W.mv[1],W.mv[0]);
       const strip=new THREE.Mesh(new THREE.PlaneGeometry(2*L+2*W.len*Math.abs(Math.cos((W.ang||0)-ra))+1,.35),addMat(0x7dffb0,.9));strip.rotation.x=-Math.PI/2;strip.rotation.z=-ra;strip.position.set(W.x,.05,W.z);strip.material.opacity=.45;rail.add(strip);
-      for(const k of [-1,1]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,.8,8),new THREE.MeshStandardMaterial({color:0x13202a,metalness:.7,roughness:.35}));p.position.set(W.x+W.mv[0]*k,.4,W.z+W.mv[1]*k);rail.add(p)}
+      for(const k of [-1,1]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,.8,8),new THREE.MeshStandardMaterial({color:0x44566a,metalness:.7,roughness:.35}));p.position.set(W.x+W.mv[0]*k,.4,W.z+W.mv[1]*k);rail.add(p)}
       scene.add(rail);trapMeshes.push({g:rail});
       const arm=new THREE.Group(),beam=new THREE.Mesh(new THREE.BoxGeometry(W.len*2,.3,.3),new THREE.MeshBasicMaterial({color:HDR(0x7dffb0,2.6)}));beam.position.y=.95;
       const glow=new THREE.Mesh(new THREE.PlaneGeometry(W.len*2,1.8),addMat(0x7dffb0,.8));glow.rotation.x=-Math.PI/2;glow.position.y=.06;glow.material.opacity=.3;arm.add(beam,glow);
-      for(const k of [-1,1]){const e=new THREE.Mesh(new THREE.BoxGeometry(.6,1.5,.6),new THREE.MeshStandardMaterial({color:0x13202a,metalness:.7,roughness:.35,emissive:0x0b3322}));e.position.set(k*(W.len+.3),.75,0);arm.add(e)}
+      for(const k of [-1,1]){const e=new THREE.Mesh(new THREE.BoxGeometry(.6,1.5,.6),new THREE.MeshStandardMaterial({color:0x44566a,metalness:.7,roughness:.35,emissive:0x0b3322}));e.position.set(k*(W.len+.3),.75,0);arm.add(e)}
       g.add(arm);scene.add(g);sweepMeshes.push({g,arm,W});continue}
-    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.9,1.1,1.3,12),new THREE.MeshStandardMaterial({color:0x13202a,metalness:.7,roughness:.35}));hub.position.y=.65;
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.9,1.1,1.3,12),new THREE.MeshStandardMaterial({color:0x44566a,metalness:.7,roughness:.35}));hub.position.y=.65;
     const cap=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.12,12),new THREE.MeshBasicMaterial({color:HDR(0x7dffb0,2)}));cap.position.y=1.36;
     const arm=new THREE.Group(),beam=new THREE.Mesh(new THREE.BoxGeometry(W.len*2,.3,.3),new THREE.MeshBasicMaterial({color:HDR(0x7dffb0,2.6)}));beam.position.y=.95;
     const glow=new THREE.Mesh(new THREE.PlaneGeometry(W.len*2,1.8),addMat(0x7dffb0,.8));glow.rotation.x=-Math.PI/2;glow.position.y=.06;glow.material.opacity=.3;
-    arm.add(beam,glow);const ring=new THREE.Mesh(RING_GEO,addMat(0x7dffb0,.7));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(W.len+.9);ring.position.y=.05;ring.material.opacity=.3;
+    arm.add(beam,glow);const ring=new THREE.Mesh(RING_GEO,fxMat(0x7dffb0,.7));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(W.len+.9);ring.position.y=.05;ring.material.opacity=.3;
     g.add(hub,cap,arm,ring);scene.add(g);sweepMeshes.push({g,arm,W})}
   if(info.mode!=='relicball')return;
   const g=new THREE.Group();g.add(new THREE.Mesh(new THREE.OctahedronGeometry(.55,0),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,2.8)})));
-  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.95,1),new THREE.MeshBasicMaterial({color:HDR(0xffc66d,1.4),wireframe:true,transparent:true,opacity:.5})));
-  g.add(new THREE.PointLight(0xffc66d,8,12,1.4));const mark=new THREE.Mesh(RING_GEO,addMat(0xffc66d,1.6));mark.rotation.x=-Math.PI/2;mark.scale.setScalar(S.BALL.pick);
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(.95,24,16),shellMat(0xffc66d,1.8)));
+  g.add(new THREE.PointLight(0xffc66d,8,12,1.4));const mark=new THREE.Mesh(RING_GEO,fxMat(0xffc66d,1.6));mark.rotation.x=-Math.PI/2;mark.scale.setScalar(S.BALL.pick);
   scene.add(g,mark);ballMesh={g,mark,x:0,z:0};
 }
 function updBallMesh(dt,t){
@@ -332,9 +324,9 @@ function setInfo(info){
   for(const m of pointMeshes)scene.remove(m.g);pointMeshes=[];
   if(info.mode==='control')MAPS[info.map].points.forEach((p,i)=>{
     const g=new THREE.Group();g.position.set(p.x,.08+gy(p.x,p.z),p.z);
-    const ring=new THREE.Mesh(RING_GEO,addMat(0xffc66d,1.4));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(4);
-    const fill=new THREE.Mesh(DISC_GEO,addMat(0xffffff,.8));fill.rotation.x=-Math.PI/2;fill.material.opacity=.25;
-    const col=new THREE.Mesh(BEAM_GEO,addMat(0xffc66d,.6));col.scale.set(.25,10,.25);col.position.y=5;
+    const ring=new THREE.Mesh(RING_GEO,fxMat(0xffc66d,1.4));ring.rotation.x=-Math.PI/2;ring.scale.setScalar(4);
+    const fill=new THREE.Mesh(DISC_GEO,fxMat(0xffffff,.8));fill.rotation.x=-Math.PI/2;fill.material.opacity=.25;
+    const col=new THREE.Mesh(COL_GEO,fxMat(0xffc66d,.6));col.scale.set(.25,10,.25);col.position.y=5;
     g.add(ring,fill,col);scene.add(g);pointMeshes.push({g,ring,fill,col,i})});
 }
 
@@ -370,7 +362,7 @@ function viewTime(){
 function syncMap(map,list,make,update){
   const seen=new Set();
   for(const row of list){const id=row[0];seen.add(id);let m=map.get(id);if(!m){m=make(row);scene.add(m);map.set(id,m)}update(m,row)}
-  for(const [id,m] of map)if(!seen.has(id)){scene.remove(m);m.traverse(o=>{if(o.geometry&&![BEAM_GEO,BOX_Z,WALL_GEO,DISC_GEO,RING_GEO,PROJ_GEO].includes(o.geometry))o.geometry.dispose();releaseMat(o.material)});map.delete(id)}
+  for(const [id,m] of map)if(!seen.has(id)){scene.remove(m);m.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();releaseMat(o.material)});map.delete(id)}
 }
 function ingest(s){
   s.recv=s.t*1000;if(G.mode==='on')clockSample(s.recv);
@@ -382,13 +374,13 @@ function ingest(s){
   if(G.mode==='on')reconcile(s);
   syncMap(projMeshes,s.p,([id,x,z,vx,vz,c,sz,h])=>{const m=new THREE.Mesh(PROJ_GEO,projMat(c));m.scale.setScalar(sz||1);m.userData.c=c;m.userData.h=h||0;return m},
     (m,[id,x,z,vx,vz])=>{m.userData.s={x,z,vx,vz,at:s.recv}});
-  syncMap(zoneMeshes,s.zn,([id,x,z,r,t,team,c])=>{const m=new THREE.Mesh(new THREE.RingGeometry(.2,r,40,3),addMat(c||0x5dff8a,1.2));m.rotation.x=-Math.PI/2;m.position.set(x,.07+gy(x,z),z);m.userData.c=c||0x5dff8a;return m},(m,row)=>{m.userData.t=row[4]});
+  syncMap(zoneMeshes,s.zn,([id,x,z,r,t,team,c])=>{const m=new THREE.Mesh(AREA_GEO,zoneMat(c||0x5dff8a,1.3));m.scale.setScalar(r);m.rotation.x=-Math.PI/2;m.position.set(x,.07+gy(x,z),z);m.userData.c=c||0x5dff8a;return m},(m,row)=>{m.userData.t=row[4]});
   syncMap(beamMeshes,s.bm,()=>{const g=new THREE.Group(),core=new THREE.Mesh(BOX_Z,addMat(0x6acbff,2.6)),glow=new THREE.Mesh(BOX_Z,addMat(0x6acbff,.8));g.add(core,glow);g.userData={core,glow};return g},
     (g,[id,x,z,a,len,warm])=>{g.position.set(x,1.3,z);g.rotation.y=a;const {core,glow}=g.userData;
       core.scale.set(warm?.06:.35,warm?.06:.35,len);glow.scale.set(warm?.2:1.1,warm?.2:1.1,len);core.material.color.copy(HDR(warm?0xff3355:0x9fe8ff,warm?1.6:3));glow.material.color.copy(HDR(warm?0xff3355:0x6acbff,.6))});
-  syncMap(ringMeshes,s.rg,row=>{const m=new THREE.Mesh(WALL_GEO,addMat(row[4]||0x6acbff,1.4));m.position.y=.7;return m},(m,[id,x,z,r])=>{m.position.set(x,.7+gy(x,z),z);m.scale.set(r,1,r)});
+  syncMap(ringMeshes,s.rg,row=>{const m=new THREE.Mesh(WALL_GEO,fxMat(row[4]||0x6acbff,1.4));m.position.y=.7;return m},(m,[id,x,z,r])=>{m.position.set(x,.7+gy(x,z),z);m.scale.set(r,1,r)});
   syncMap(lootMeshes,s.lt,([id,x,z,r])=>{const c=RARITIES[r].hex,g=new THREE.Group();g.position.set(x,gy(x,z),z);
-    const col=new THREE.Mesh(BEAM_GEO,addMat(c,1.4));col.scale.set(.12,6,.12);col.position.y=3;
+    const col=new THREE.Mesh(COL_GEO,fxMat(c,1.4));col.scale.set(.12,6,.12);col.position.y=3;
     const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.35),new THREE.MeshBasicMaterial({color:HDR(c,2.6)}));gem.position.y=1;g.add(col,gem);g.userData.gem=gem;return g},()=>{});
 }
 function reconcile(s){
@@ -659,7 +651,7 @@ let tutMark=null;
 function tutMarker(x,z){
   if(tutMark){scene.remove(tutMark);tutMark.traverse(o=>o.material&&o.material.dispose());tutMark=null}
   if(x==null)return;
-  const g=new THREE.Group(),ring=new THREE.Mesh(RING_GEO,addMat(0xffc66d,2)),col=new THREE.Mesh(BEAM_GEO,addMat(0xffc66d,1));
+  const g=new THREE.Group(),ring=new THREE.Mesh(RING_GEO,fxMat(0xffc66d,2)),col=new THREE.Mesh(COL_GEO,fxMat(0xffc66d,1));
   ring.rotation.x=-Math.PI/2;ring.scale.setScalar(2.4);col.scale.set(.08,7,.08);col.position.y=3.5;g.add(ring,col);g.position.set(x,.1,z);scene.add(g);tutMark=g;
 }
 function startTutorial(o){
@@ -1160,7 +1152,7 @@ let pingMarks=[],bubbles=new Map();
 function onSignal(e){
   const S2=S.SIGNALS[e.k];if(!S2||G.mode==='menu')return;
   if(S2.ping){
-    const c=SIG_COL[e.k],g=new THREE.Group(),ring=new THREE.Mesh(RING_GEO,addMat(c,2)),col=new THREE.Mesh(BEAM_GEO,addMat(c,1.2));
+    const c=SIG_COL[e.k],g=new THREE.Group(),ring=new THREE.Mesh(RING_GEO,fxMat(c,2)),col=new THREE.Mesh(COL_GEO,fxMat(c,1.2));
     ring.rotation.x=-Math.PI/2;ring.scale.setScalar(1.6);col.scale.set(.06,5,.06);col.position.y=2.5;g.add(ring,col);g.position.set(e.x,.12+gy(e.x,e.z),e.z);scene.add(g);
     pingMarks.push({g,x:e.x,z:e.z,k:e.k,tg:e.tg,until:performance.now()+3500});
     feed(`${tag(e.u)}: <span style="color:${'#'+c.toString(16).padStart(6,'0')}">${S2.name}${e.tg?' · '+esc(nameOf(e.tg)):''}</span>`);
@@ -1240,7 +1232,7 @@ function unitVisual(v,st,dt,t){
   const tg=gy(v.x,v.z)+(st.fl&262144?2.6:0);if(v.gy==null||v.fresh){v.gy=tg;v.vy=0;v.fresh=false}
   if(tg>=v.gy){v.gy+=(tg-v.gy)*Math.min(1,dt*14);v.vy=0}else{v.vy-=38*dt;v.gy=Math.max(tg,v.gy+v.vy*dt)}
   M.root.position.set(v.x,v.airY+v.gy,v.z);
-  if(st.fl&1024){if(!v.bombMesh){v.bombMesh=new THREE.Mesh(RING_GEO,addMat(0xffa94d,2));v.bombMesh.rotation.x=-Math.PI/2;scene.add(v.bombMesh)}
+  if(st.fl&1024){if(!v.bombMesh){v.bombMesh=new THREE.Mesh(RING_GEO,fxMat(0xffa94d,2));v.bombMesh.rotation.x=-Math.PI/2;scene.add(v.bombMesh)}
     v.bombMesh.visible=true;v.bombMesh.position.set(v.x,.12+v.gy,v.z);v.bombMesh.scale.setScalar(6);v.bombMesh.material.opacity=.45+.4*Math.abs(Math.sin(t*7))}
   M.root.rotation.y=lerpAng(M.root.rotation.y,v.f,Math.min(1,dt*(M.boss?6:16)));
   const sp=Math.hypot(v.vx,v.vz),amp=Math.min(1,sp/4);v.phase+=sp*dt*(M.boss?.9:1.5);const sw=Math.sin(v.phase)*amp*.7;
@@ -1254,7 +1246,7 @@ function unitVisual(v,st,dt,t){
   if(M.drone){M.drone.position.set(Math.sin(t*2+v.id)*.85,2.3+Math.sin(t*3)*.12,Math.cos(t*2+v.id)*.85);M.drone.rotation.y=t*3}
   const op=st.fl&32?.25:st.fl&64?.55+.45*Math.sin(t*22):1;for(const m of M.mats)m.opacity=op;
   // a hit flashes white; slowed by frost the armour takes a cold blue tint
-  v.flash=Math.max(0,v.flash-dt);const fl=v.flash>0?v.flash*7:0,cold=st.fl&8?1:0;for(const m of M.flash)m.emissive.setRGB(fl+cold*.03,fl*.9+cold*.1,fl*.85+cold*.2);
+  v.flash=Math.max(0,v.flash-dt);const fl=v.flash>0?v.flash*2.4:0,cold=st.fl&8?1:0;for(const m of M.flash)m.emissive.setRGB(fl+cold*.03,fl*.9+cold*.1,fl*.85+cold*.2);
   // frozen by the Kryonik: a translucent ice crystal around the unit
   if(st.fl&131072){if(!M.ice){M.ice=new THREE.Mesh(ICE_GEO,ICE_MAT);M.ice.position.y=(M.height||2.3)*.48;M.ice.scale.set(1,(M.height||2.3)/2.3*1.25,1);M.root.add(M.ice)}
     if(!M.ice.visible){M.ice.visible=true;M.ice.rotation.y=Math.random()*6}}else if(M.ice)M.ice.visible=false;
@@ -1281,7 +1273,7 @@ function setPreview(cv,k,sk){
   if(!cv||PV)return;
   // a separate WebGL context needs its own environment texture; the main one does not carry over
   const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,2));r.toneMapping=THREE.ACESFilmicToneMapping;
-  const env=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;
+  const env=mapEnv(r,LOOKS.core,MAPS.core.theme);
   const sc=new THREE.Scene();sc.environment=env;sc.add(new THREE.HemisphereLight(0xbfd3ff,0x202030,1.6));
   const l=new THREE.DirectionalLight(0xffffff,2.2);l.position.set(3,5,4);sc.add(l);const l2=new THREE.DirectionalLight(0x8fb4ff,1.2);l2.position.set(-4,2,-3);sc.add(l2);
   const cam=new THREE.PerspectiveCamera(30,1,.1,50);cam.position.set(0,1.9,7.4);cam.lookAt(0,1.15,0);
@@ -1331,6 +1323,7 @@ function frame(now=performance.now()){
   const cap=frameCap();if(cap&&now-lastDraw<1000/cap-2)return;lastDraw=now;G.drawn=(G.drawn||0)+1;
   const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
   const still=G.mode==='menu'&&!Cfg.get('menuBg')&&!G.trailer;
+  if(arena)arena.marks.visible=G.mode==='menu';
   arena?.update(still?0:dt,t);
   if(G.mode==='off'||G.mode==='menu'&&!still)stepLocal(dt);
   else if(G.mode==='on'&&!G.ended){G.inAcc+=dt;let n=0;while(G.inAcc>=TICK&&n<4){G.inAcc-=TICK;inputTick();n++}if(G.inAcc>TICK)G.inAcc=0}
@@ -1342,9 +1335,9 @@ function frame(now=performance.now()){
   if(bannerT>0){bannerT-=dt;if(bannerT<=0)$('#banner').classList.remove('on')}
   if(flashT>0){flashT=Math.max(0,flashT-dt*2.5);$('#flash').style.opacity=flashT.toFixed(2)}
   for(const v of views.values())unitVisual(v,v.id===G.you&&G.mode==='on'&&G.last?G.last.um.get(v.id):sample(v.id,rt),dt,t);
-  for(const m of projMeshes.values()){const s=m.userData.s,k=Math.max(-.1,(rt-s.at)/1000);m.position.set(s.x+s.vx*k,1.3+m.userData.h,s.z+s.vz*k);
+  for(const m of projMeshes.values()){const s=m.userData.s,k=Math.max(-.1,(rt-s.at)/1000);m.position.set(s.x+s.vx*k,1.3+m.userData.h,s.z+s.vz*k);m.rotation.y=Math.atan2(s.vx,s.vz);
     if(Math.random()<(hiQ?.7:.35)){_c.set(m.userData.c);parts.push({x:m.position.x,y:m.position.y,f:m.userData.h,z:m.position.z,vx:rnd(-.3,.3),vy:rnd(-.2,.2),vz:rnd(-.3,.3),l:.25,m:.25,r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
-  for(const m of zoneMeshes.values()){m.material.opacity=.22*Math.min(1,m.userData.t)+.06*Math.sin(t*8);m.rotation.z+=dt*.6;
+  for(const m of zoneMeshes.values()){m.material.opacity=.62*Math.min(1,m.userData.t)+.06*Math.sin(t*8);m.rotation.z+=dt*.6;
     if(Math.random()<.6){const a=rnd(0,6.28),r=rnd(0,3.5);burst({x:m.position.x+Math.cos(a)*r,z:m.position.z+Math.sin(a)*r},m.userData.c,1,.6,2.2,.7,0)}}
   updSignals(t);updFlagMeshes(t);updElimWall(dt,t);updCartMesh(dt,t);updBallMesh(dt,t);
   if(tutMark){tutMark.children[0].scale.setScalar(2.4+Math.sin(t*4)*.25);tutMark.children[1].material.opacity=.5+.3*Math.sin(t*6)}

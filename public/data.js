@@ -93,6 +93,13 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zc',title:'Nová grafika celé hry',items:[
+    'Celá hra má nový vzhled. Arény mají skutečnou podlahu z desek, šestiúhelníků, kamene nebo ledu, lepší světla a odlesky a stojí nad nočním městem s rozsvícenými okny.',
+    'Hrdinové, boti i bossové mají zaoblené pancíře, tmavé klouby a obrys v barvě týmu, takže je v boji líp poznáš. Tvůj hrdina má pod nohama zlaté závorky.',
+    'Štíty, výbuchy, střely, ohnivé plochy a léčivá pole se kreslí nově. Jsou jemnější a nezakrývají tolik bojiště.',
+    'Menu, výběr hrdiny i mapy a ukazatele v zápase mají nový vzhled. Na velké obrazovce jsou sekce v levém sloupci.',
+    'Tvoje zdraví v zápase je teď zelené. Pruhy nad postavami mají dál barvu týmu.',
+    'Když hra na tvém počítači zpomalí, přepni v Nastavení → Grafika kvalitu na nízkou.']},
   {id:'2026-12zb',title:'Nová mapa: Kyselinová rafinerie',items:[
     'Nová mapa pro Arénu, Ovládnutí a Konvoj relikvie. Přes střední bod se pomalu otáčí dlouhé rameno, takže kdo bod drží, musí před ním uhýbat nebo ho proskočit úskokem.',
     'Uprostřed obou bočních bodů je plamenná tryska, která každých 7 s na 2 s vzplane. Bod se tak dá držet jen z kraje.',

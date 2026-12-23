@@ -327,7 +327,7 @@ Kdo už měl schopnost na úrovni 20 a hrál dál, má nasbírané body započí
 **Výkon (zátěž procesoru):**
 - **Limit snímků:** hra kreslí nejvýš 60 snímků za sekundu (Nastavení → Grafika → Limit snímků: 30, 60, bez omezení). Dřív na monitoru se 144 Hz kreslila 144×.
 - **Menu:** ukázkový zápas za hubem a místností se kreslí jen 30× za sekundu. Volba „Živé pozadí menu“ ho úplně zastaví (obraz se pak obnoví jednou za sekundu).
-- **Záře (bloom)** se počítá v polovičním rozlišení.
+- **Záře (bloom)** se počítá od polovičního rozlišení dolů (viz Grafika).
 - **Střely** sdílejí jednu geometrii a materiál podle barvy a krátké efekty (kruhy, záblesky, paprsky) vracejí materiály do zásobníku, místo aby se pro každý zásah tvořily nové.
 - **Automatické snížení rozlišení** se nespouští, když hra jen drží limit 30 FPS.
 - **Průhledné oboustranné materiály** (neonové části hrdinů, záře, efekty) se kreslí jedním průchodem (`forceSinglePass`). Three.js je jinak kreslí dvakrát za snímek, zadní a přední stranu zvlášť, a pokaždé znovu ověřuje jejich shader; v profilu to byla největší jednotlivá položka.
@@ -470,6 +470,19 @@ Jak to funguje (`stats.js`):
 - Chat, nahlášené zprávy a novinky (changelog) jsou v prvcích s `translate="no"` a nepřekládají se: zprávy hráčů zůstávají, jak je napsali, a novinky jsou česky (v angličtině je u nich poznámka). Název hry „Relikvie Aréna“ zůstává česky jako značka.
 - Nový text ve hře: když ho do slovníku nepřidáš, ukáže se anglickým hráčům česky. Přidáš ho do `public/lang-en.js` jako `"český text":"English text"`, čísla a jména nahraď `{}`. Pořadí částí se dá v angličtině změnit přes `{0}`, `{1}`.
 
+## Grafika
+
+Grafické jádro je v `public/gfx.js` (prosinec 2026). Všechno se počítá v kódu, hra nestahuje žádné textury ani modely.
+
+- **Vykreslovací řetězec** (`Pipeline`): scéna se kreslí do HDR cíle s vyhlazováním MSAA (4 vzorky, na jemném displeji a v nízké kvalitě 2), pak vznikne záře (zmenšování a zpětné rozmazávání v 5–6 krocích) a poslední průchod spojí obraz, zář, převod jasu, kontrast, ztmavené rohy a jemný šum proti pruhům. Nahradil `EffectComposer`, `UnrealBloomPass` a `OutputPass`. Soubory těchto doplňků ve `vendor` už hra nepoužívá, zůstal jen `Pass.js`.
+- **Vzhled map** (`LOOKS`): každá mapa má druh povrchu (`hex`, `plates`, `stone`, `ice`), jeho barvu, barvu hlavního světla a barvu obzoru. Nová mapa potřebuje řádek i tady, jinak dostane vzhled Neonového jádra.
+- **Povrchy** (`surface`): bezešvá dlaždice 12 × 12 m se nakreslí do plátna jako barva, normály a drsnost se svítícími spárami. Vysoká kvalita má 1024 px, nízká 512 px bez normál. Zdi a sloupy používají stejný povrch promítnutý ve světových souřadnicích (`panelMaterial`).
+- **Okolí** (`surroundings`, `mapEnv`): obloha, město (150 budov jedním vykreslením) a ulice hluboko pod arénou. Odlesky na pancířích vznikají z malé scény v barvách mapy.
+- **Postavy**: `rbox` dělá zaoblené a zužující se kvádry, `rimLight` obrys v barvě týmu a `mergeStatic` spojí nehybné díly se stejným materiálem. Pohyblivé díly je potřeba předat v seznamu, jinak se spojí taky a přestanou se hýbat. Nehybné části mapy jdou do skupiny `still` a spojují se stejně.
+- **Efekty**: tvary ve `FX_GEO` mají přechod uložený v barvách vrcholů a kreslí se přes `fxMat`, obyčejné tvary přes `addMat`. Štíty a kopule používají `shellMat`, plochy na zemi `areaMat`.
+- **Ozdoby nad arénou** (prstence, bouřkové mraky) se ukazují jen za menu. V zápase by zakrývaly výhled.
+- **Výkon** změřený na integrované grafice AMD Radeon při 1440 × 900 bez limitu snímků: Neonové jádro asi 80 FPS (dřív 124), v nízké kvalitě asi 97 FPS. Limit 60 FPS tedy drží.
+
 ## Struktura
 
 - `server.js` — HTTP server, API účtů, místnosti, smyčka 30 Hz, posílání snapshotů, odměny po zápase
@@ -477,6 +490,7 @@ Jak to funguje (`stats.js`):
 - `db.js` — úložiště (Postgres nebo soubor)
 - `public/data.js` — herní data: povolání, stromy, předměty, vzhledy, mapy, režimy, NPC a bossové
 - `public/sim.js` — simulace hry. Používá ji server i klient pro trénink bez serveru.
+- `public/gfx.js` — grafické jádro: vykreslovací řetězec, povrchy, materiály, tvary efektů, město a obloha
 - `public/models.js` — 3D modely postav, NPC, bossů a prostředí map
 - `public/client.js` — vykreslování, efekty, interpolace, predikce pohybu, lobby
 - `public/hub.js` — přihlášení a hub: postava, inventář, dovednosti, tržiště, obchod, přátelé, klan, žebříček
