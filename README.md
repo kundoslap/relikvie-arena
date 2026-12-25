@@ -499,6 +499,8 @@ Hrdinové, nepřátelé, bossové a díly arén jsou od prosince 2026 modely ve 
 - `build.py` dělá hrdiny (`<povolání>.bin` a jednodušší `<povolání>-lite.bin` pro nízkou kvalitu), `acc.py` doplňky vzhledů (`acc.bin`), `foes.py` nepřátele a bosse (`npc.bin`, `boss-<klíč>.bin`) a `arena.py` díly map (`arena.bin`).
 - `anim.py` má kostru a pohyby: stání, běh, útok, kouzlení, zásah, omráčení, porážku a emoce. Hra je přehrává v `public/heroes.js` (třída `Player`), útok a zásah jen na horní polovině těla.
 - Barvy nejsou v modelu, dodává je hra podle vzhledu a týmu. Všechny vzhledy proto používají stejné tvary.
+- Povrch brnění kreslí `armorLight` v `gfx.js`. Vrcholy modelu nesou stínění koutů, odřené hrany a odstín dílu; spáry, špína a tkanina jsou v jediné textuře `public/models/detail.png` (dělá ji `blender/detail.py`). Nízká kvalita ji nestahuje.
+- `Player.sway` dává postavám setrvačnost a klip `look` se přehraje po delším stání. Pohledy na jednotlivé pohyby dělá `foto.mjs` snímkem `anim:<povolání>`.
 - Když se model nestáhne, ukáže se jednoduchá náhradní postava a hra běží dál.
 - `render.py` dělá obrázky v Cycles: portréty hrdinů a bossů (`public/art`), náhledy map (`public/maps`) a podklad titulního obrázku (`og.png`, `og-en.png`). Rozmístění, barvy a povrchy bere z běžící hry (`node nastroje/foto.mjs <složka> dump:x`). Nápis na titulní obrázek přidá `foto.mjs` snímkem `ogb:<png>|cs` nebo `|en`.
 - Výkon v Neonovém jádru na integrované grafice AMD Radeon: 86 FPS, 117 vykreslení a 228 tisíc trojúhelníků na snímek.
