@@ -187,12 +187,12 @@ export function prism(rb,rt,h,n,bev=.18){const g=new THREE.LatheGeometry([[0,h],
 // joins meshes that share a material into one (fewer draw calls); `keep` are animated parts left alone
 export function mergeStatic(group,keep=new Set()){
   const by=new Map();for(const o of group.children)if(o.isMesh&&!keep.has(o)&&!o.children.length&&!Array.isArray(o.material)){if(!by.has(o.material))by.set(o.material,[]);by.get(o.material).push(o)}
-  for(const [mat,list] of by){if(list.length<2)continue;const P=[],Nn=[],U=[],uv=list.every(o=>o.geometry.attributes.uv);
-    for(const o of list){o.updateMatrix();let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();g.applyMatrix4(o.matrix);if(o.matrix.determinant()<0){const a=g.attributes.position.array,b=g.attributes.normal.array;for(let i=0;i<a.length;i+=9)for(let k=0;k<3;k++){[a[i+k],a[i+3+k]]=[a[i+3+k],a[i+k]];[b[i+k],b[i+3+k]]=[b[i+3+k],b[i+k]]}}if(uv)U.push(g.attributes.uv.array);
+  for(const [mat,list] of by){if(list.length<2)continue;const P=[],Nn=[],U=[],Cc=[],uv=list.every(o=>o.geometry.attributes.uv),vc=list.every(o=>o.geometry.attributes.color);
+    for(const o of list){o.updateMatrix();let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();g.applyMatrix4(o.matrix);if(o.matrix.determinant()<0){const a=g.attributes.position.array,b=g.attributes.normal.array;for(let i=0;i<a.length;i+=9)for(let k=0;k<3;k++){[a[i+k],a[i+3+k]]=[a[i+3+k],a[i+k]];[b[i+k],b[i+3+k]]=[b[i+3+k],b[i+k]]}}if(uv)U.push(g.attributes.uv.array);if(vc)Cc.push(g.attributes.color.array);
       P.push(g.attributes.position.array);Nn.push(g.attributes.normal.array);group.remove(o)}
     for(const o of list)if(!o.geometry.userData.shared)o.geometry.dispose();
     const cat=a=>{const o=new Float32Array(a.reduce((s,x)=>s+x.length,0));let i=0;for(const x of a){o.set(x,i);i+=x.length}return o},g=new THREE.BufferGeometry();
-    g.setAttribute('position',new THREE.BufferAttribute(cat(P),3));g.setAttribute('normal',new THREE.BufferAttribute(cat(Nn),3));if(uv)g.setAttribute('uv',new THREE.BufferAttribute(cat(U),2));const m=new THREE.Mesh(g,mat);m.castShadow=list[0].castShadow;m.receiveShadow=list[0].receiveShadow;group.add(m)}
+    g.setAttribute('position',new THREE.BufferAttribute(cat(P),3));g.setAttribute('normal',new THREE.BufferAttribute(cat(Nn),3));if(uv)g.setAttribute('uv',new THREE.BufferAttribute(cat(U),2));if(vc)g.setAttribute('color',new THREE.BufferAttribute(cat(Cc),3));const m=new THREE.Mesh(g,mat);m.castShadow=list[0].castShadow;m.receiveShadow=list[0].receiveShadow;group.add(m)}
 }
 
 // ---------- rim light ----------

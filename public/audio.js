@@ -1,237 +1,266 @@
-// Sound and music, synthesized with the Web Audio API (no sound files). Effects are layered noise, sub and filtered
-// tones with soft transients and a shared room reverb; they fade with distance and pan by side. Music is generative
-// in three styles (dark ambient, soft synthwave, dark pulse) that follow the game state, or off.
+// Sound engine: plays the sounds computed by sounds.js. Effects are ready-made buffers in several variants, so a shot
+// costs next to nothing and no two sound the same. World sounds fade, darken and get more room with distance; the room
+// and the ambience follow the arena; big moments push the music down. The music is played live from baked instruments,
+// in three styles, and grows with the tension of the match.
 const store={get(k,d){try{const v=localStorage.getItem('rel.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('rel.'+k,JSON.stringify(v))}catch{}}};
 export const TRACKS={ambient:'Ambient',synth:'Synthwave',pulse:'Puls',off:'Vypnuto'};
-const DEF={master:.8,music:.35,sfx:.6,mute:false,track:'ambient',inMatch:true};
-// settings live under a new key, so everyone starts from the calmer defaults of this version
+const DEF={master:.8,music:.35,sfx:.6,amb:.5,mute:false,track:'ambient',inMatch:true,night:false};
 const cfg={...DEF,...(store.get('audio2',{})||{})};
-for(const k of ['master','music','sfx'])if(!Number.isFinite(cfg[k])||cfg[k]<0||cfg[k]>1)cfg[k]=DEF[k];
-if(!Object.hasOwn(TRACKS,cfg.track))cfg.track=DEF.track;cfg.inMatch=cfg.inMatch!==false;cfg.mute=!!cfg.mute;
+for(const k of ['master','music','sfx','amb'])if(!Number.isFinite(cfg[k])||cfg[k]<0||cfg[k]>1)cfg[k]=DEF[k];
+if(!Object.hasOwn(TRACKS,cfg.track))cfg.track=DEF.track;cfg.inMatch=cfg.inMatch!==false;cfg.mute=!!cfg.mute;cfg.night=!!cfg.night;
 
-let ac=null,out,sfxBus,musBus,uiBus,noise,verb,delay,voices=0;
-const last=new Map();
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const rnd=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
+// phones get a lower sample rate, fewer variants and fewer voices at once
+const LITE=matchMedia('(pointer: coarse)').matches,RATE=LITE?32000:44100,MAXV=LITE?18:32;
+let ac=null,N=null;
 
+// ---------- sound bank: buffers from the worker ----------
+const bank=new Map(),asked=new Set();let worker=null,lib=null,began=false;
+function got({name,v,ch,sr,err}){if(err||!ch)return console.warn('zvuk',name,err);
+  const b=new AudioBuffer({length:ch[0].length,numberOfChannels:ch.length,sampleRate:sr});ch.forEach((c,i)=>b.copyToChannel(c,i));
+  let L=bank.get(name);if(!L)bank.set(name,L=[]);L[v]=b;
+  if(name.startsWith('room.'))setRoom()}
+function ask(names,vars=()=>1,from=0){
+  const jobs=[];for(const n of names)for(let v=from;v<vars(n);v++){const k=n+'#'+v;if(!asked.has(k)){asked.add(k);jobs.push([n,v])}}
+  if(!jobs.length)return;
+  if(worker)worker.postMessage({jobs,sr:RATE});else if(lib)slowRender(jobs);
+}
+// browsers without module workers: one sound at a time between frames
+function slowRender(jobs){const [n,v]=jobs.shift();try{got({name:n,v,ch:lib.render(n,v,RATE),sr:RATE})}catch(e){console.warn(e)}if(jobs.length)setTimeout(slowRender,40,jobs)}
+const MUSIC={ambient:['kickSoft','shaker','tom','impact','pad','choir','bass','sub','pluck','bell','clap'],synth:['kick','snare','hat','hatOpen','crash','riser','tom','pad','bass','pluck','bell','lead','impact'],pulse:['kick','clap','hat','hatOpen','shaker','crash','riser','pad','bass','stab','acid','impact','bell']};
+async function begin(){
+  if(began||cfg.mute)return;began=true;
+  try{lib=await import('./sounds.js')}catch(e){console.warn(e);return}
+  try{worker=new Worker(new URL('./sounds.js',import.meta.url),{type:'module'});worker.onmessage=e=>got(e.data);
+    // a failed worker: everything still missing is rendered here
+    worker.onerror=()=>{if(!worker)return;worker=null;const jobs=[...asked].map(k=>k.split('#')).map(([n,v])=>[n,+v]).filter(([n,v])=>!bank.get(n)?.[v]);if(jobs.length)slowRender(jobs)}}catch{worker=null}
+  // first one variant of everything short, then the music, then the other variants
+  const late=/^(win|lose|death\.boss|waveBoss|levelUp|thunder|loot|streak)/,vars=n=>Math.min(lib.VARIANTS(n),LITE?2:9),F=lib.LIST.fx;
+  ask(['click','hover',...F.filter(n=>!late.test(n))]);if(!LITE)ask(['room.music']);askMusic();ask(F.filter(n=>late.test(n)));ask(F,vars,1);ask(lib.LIST.loops.filter(n=>n.startsWith('l.')));askSpace();
+}
+const askMusic=()=>{if(lib&&cfg.track!=='off'&&cfg.music>0)ask(MUSIC[cfg.track].map(n=>'m.'+n))};
+const idle=()=>('requestIdleCallback' in window?requestIdleCallback(begin,{timeout:4000}):setTimeout(begin,800));
+if(document.readyState==='complete')setTimeout(idle,1200);else addEventListener('load',()=>setTimeout(idle,1200));
+
+// ---------- mixer ----------
+// effects, interface, music and ambience have their own channel. All but the interface pass the "muffle" filter (low
+// health, death). The sum goes through a compressor, a limiter and a soft clipper, so it never distorts.
 function init(){
   if(ac)return true;
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
   try{ac=new AC({latencyHint:'interactive'})}catch{return false}
-  const comp=ac.createDynamicsCompressor();comp.threshold.value=-18;comp.knee.value=14;comp.ratio.value=3.5;comp.attack.value=.006;comp.release.value=.25;
-  out=ac.createGain();out.connect(comp);comp.connect(ac.destination);
-  // effects go through a gentle tone shaper: high shelf down and a lowpass, so nothing pierces
-  const shelf=ac.createBiquadFilter();shelf.type='highshelf';shelf.frequency.value=5000;shelf.gain.value=-6;
-  const top=ac.createBiquadFilter();top.type='lowpass';top.frequency.value=10000;top.Q.value=.5;
-  sfxBus=ac.createGain();sfxBus.connect(shelf);shelf.connect(top);top.connect(out);
-  uiBus=ac.createGain();uiBus.connect(shelf);
-  musBus=ac.createGain();musBus.connect(out);
-  noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  // a generated hall: decaying stereo noise, darker towards the tail
-  verb=ac.createConvolver();const len=ac.sampleRate*3,ir=ac.createBuffer(2,len,ac.sampleRate);
-  for(let c=0;c<2;c++){const x=ir.getChannelData(c);let lp=0;for(let i=0;i<len;i++){const k=i/len;lp+=(Math.random()*2-1-lp)*(.5-.42*k);x[i]=lp*(1-k)**2.5}}
-  verb.buffer=ir;const vg=ac.createGain();vg.gain.value=.5;verb.connect(vg);vg.connect(out);
-  delay=ac.createDelay(1.5);delay.delayTime.value=.45;const fb=ac.createGain(),dl=ac.createBiquadFilter(),dg=ac.createGain();fb.gain.value=.35;dl.type='lowpass';dl.frequency.value=1800;dg.gain.value=.3;
-  delay.connect(dl);dl.connect(fb);fb.connect(delay);dl.connect(dg);dg.connect(musBus);
-  applyVolumes();
-  return true;
+  const g=(v=1)=>{const x=ac.createGain();x.gain.value=v;return x},bq=(type,f,q=.7,db=0)=>{const x=ac.createBiquadFilter();x.type=type;x.frequency.value=f;x.Q.value=q;x.gain.value=db;return x},
+    dyn=(th,kn,ra,at,re)=>{const c=ac.createDynamicsCompressor();c.threshold.value=th;c.knee.value=kn;c.ratio.value=ra;c.attack.value=at;c.release.value=re;return c},
+    wire=(...n)=>{for(let i=1;i<n.length;i++)n[i-1].connect(n[i]);return n[0]};
+  const clip=ac.createWaveShaper(),cv=new Float32Array(2049);for(let i=0;i<2049;i++){const x=i/1024-1,a=Math.abs(x);cv[i]=Math.sign(x)*(a<.75?a:.75+.23*Math.tanh((a-.75)/.23))}clip.curve=cv;
+  N={out:g(),low:bq('lowshelf',140,.7,0),glue:dyn(-17,12,2.4,.008,.22),lim:dyn(-4,2,20,.001,.09),clip,trim:g(.62),
+    muf:bq('lowpass',20000,.5),sfx:g(),ui:g(),mus:g(),amb:g(),duckM:g(),duckA:g(),verbIn:g(),verb:ac.createConvolver(),mverb:LITE?null:ac.createConvolver(),room:''};
+  wire(N.out,N.low,N.glue,N.trim,N.lim,N.clip,ac.destination);N.muf.connect(N.out);N.ui.connect(N.out);
+  N.sfx.connect(N.muf);wire(N.mus,N.duckM,N.muf);wire(N.amb,N.duckA,N.muf);wire(N.verbIn,bq('highpass',180),N.verb,N.sfx);
+  // ping-pong echo of the music, in time with the beat
+  const dl=ac.createDelay(1.5),dr=ac.createDelay(1.5),fb=g(.38),pl=ac.createStereoPanner(),pr=ac.createStereoPanner(),tone=bq('lowpass',2600);pl.pan.value=-.7;pr.pan.value=.7;
+  N.echo=g(.32);N.dl=dl;N.dr=dr;wire(N.echo,tone,dl,dr,fb,tone);wire(dl,pl,N.mus);wire(dr,pr,N.mus);if(N.mverb)N.mverb.connect(N.mus);
+  setRoom();applyVolumes();return true;
 }
 function applyVolumes(){
-  if(!ac)return;const t=ac.currentTime,m=cfg.mute?0:cfg.master;
-  out.gain.setTargetAtTime(m,t,.03);sfxBus.gain.setTargetAtTime(cfg.sfx*.7,t,.03);uiBus.gain.setTargetAtTime(cfg.sfx*.55,t,.03);musBus.gain.setTargetAtTime(cfg.music*.6,t,.15);
+  if(!ac)return;const t=ac.currentTime,s=(p,v,k=.03)=>p.setTargetAtTime(v,t,k),q=x=>x*x*.6+x*.4;
+  s(N.out.gain,cfg.mute?0:q(cfg.master)*.68);s(N.sfx.gain,q(cfg.sfx)*1.9);s(N.ui.gain,q(cfg.sfx)*1.9);s(N.mus.gain,q(cfg.music)*1.75,.15);s(N.amb.gain,q(cfg.amb)*2,.15);
+  // night mode: less bass, and loud and quiet closer together
+  s(N.low.gain,cfg.night?-10:-2.5);s(N.glue.threshold,cfg.night?-34:-17);s(N.glue.ratio,cfg.night?5:2.4);s(N.trim.gain,cfg.night?.3:.62);
 }
-function unlock(){if(!init())return;if(ac.state==='suspended'&&!document.hidden)ac.resume().catch(()=>{});startMusic()}
+function unlock(){if(!init())return;begin();if(ac.state==='suspended'&&!document.hidden)ac.resume().catch(()=>{});startMusic()}
 for(const ev of ['pointerdown','keydown','touchend'])addEventListener(ev,unlock,{capture:true,passive:true});
 document.addEventListener('visibilitychange',()=>{if(!ac)return;if(document.hidden)ac.suspend().catch(()=>{});else ac.resume().catch(()=>{})});
+const live=()=>ac&&ac.state==='running'&&!cfg.mute;
+const hold=(p,t)=>{if(p.cancelAndHoldAtTime)p.cancelAndHoldAtTime(t);else{const v=p.value;p.cancelScheduledValues(t);p.setValueAtTime(v,t)}};
+function duck(depth,len){const t=ac.currentTime;for(const [n,k] of [[N.duckM,1],[N.duckA,.7]]){hold(n.gain,t);n.gain.setTargetAtTime(1-depth*k,t,.03);n.gain.setTargetAtTime(1,t+len,.45)}}
 
-// ---------- voice building blocks ----------
-function chain(bus,pan=0,vol=1,dur=1,reverb=0){
-  if(!ac||ac.state!=='running'||cfg.mute||voices>32)return null;
-  const g=ac.createGain(),p=ac.createStereoPanner();p.pan.value=clamp(pan,-1,1);g.gain.value=vol;g.connect(p);p.connect(bus);
-  if(reverb){const s=ac.createGain();s.gain.value=reverb;p.connect(s);s.connect(verb)}
-  voices++;setTimeout(()=>{voices--;try{p.disconnect()}catch{}},(dur+.5)*1000);
-  return{g,p,t:ac.currentTime,vol};
+// ---------- the arena: room, ambience and what the floor is made of ----------
+const SPACE={core:['city','hall','hex'],observ:['city','hall','hex'],citadel:['city','hall','hex'],bastion:['city','temple','stone'],forge:['lava','plant','plates'],archive:['wind','cave','ice'],ice:['wind','cave','ice'],
+  sanctum:['temple','temple','stone'],pitch:['crowd','stadium','plates'],harbor:['machine','plant','plates'],yard:['machine','plant','plates'],refinery:['machine','plant','plates'],storm:['storm','open','plates']};
+const W={map:'core',on:false,bed:null,thunder:8,muf:20000};
+const sp=()=>SPACE[W.map]||SPACE.core;
+function askSpace(){if(!lib)return;ask(['room.'+sp()[1]]);if(W.on&&cfg.amb>0)ask(['amb.'+sp()[0]])}
+// a convolver only takes a buffer with the sample rate of the device
+function fit(b){const k=b.sampleRate/ac.sampleRate;if(k===1)return b;const n=Math.floor(b.length/k),o=new AudioBuffer({length:n,numberOfChannels:b.numberOfChannels,sampleRate:ac.sampleRate});
+  for(let c=0;c<b.numberOfChannels;c++){const x=b.getChannelData(c),y=o.getChannelData(c);for(let i=0;i<n;i++){const p=i*k,j=Math.floor(p);y[i]=(x[j]+((x[j+1]||0)-x[j])*(p-j))*k}}return o}
+function setRoom(){if(!N)return;const n='room.'+sp()[1],b=bank.get(n)?.[0];if(b&&N.room!==n){N.verb.normalize=false;N.verb.buffer=fit(b);N.room=n}
+  const m=bank.get('room.music')?.[0];if(m&&N.mverb&&!N.mverb.buffer){N.mverb.normalize=false;N.mverb.buffer=fit(m)}}
+function stopBed(){if(!W.bed)return;const {s,g}=W.bed,t=ac.currentTime;hold(g.gain,t);g.gain.setTargetAtTime(0,t,.4);s.stop(t+2.5);W.bed=null}
+// called every frame. map: the arena; on: a match is running; hp: 0–1; dead; tension 0–1 drives the music
+export function world({map,on,hp=1,dead=false,tension=0},dt){
+  if(map!==W.map||on!==W.on){if(ac&&(map!==W.map||!on))stopBed();W.map=map;W.on=on;askSpace();setRoom()}
+  MU.tension=tension;if(!live())return;const t=ac.currentTime;
+  const n='amb.'+sp()[0],b=bank.get(n)?.[0];
+  if(on&&!W.bed&&b&&cfg.amb>0){const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;s.loop=true;g.gain.value=0;g.gain.setTargetAtTime(1,t,1.2);s.connect(g);g.connect(N.amb);s.start(t,Math.random()*b.duration);W.bed={s,g}}
+  if(on&&sp()[0]==='storm'&&(W.thunder-=dt)<0){W.thunder=rnd(9,22);voice('thunder',{bus:N.amb,vol:rnd(.8,2.2),pan:rnd(-.6,.6),prio:1})}
+  const f=!on?20000:dead?750:hp<.25?3200+hp*22000:20000;if(f!==W.muf){W.muf=f;N.muf.frequency.setTargetAtTime(f,t,dead?.08:.35)}
+  for(const [id,E] of loops)if(E.seen<t-.3){loops.delete(id);E.g.gain.setTargetAtTime(0,t,.08);E.s.stop(t+.6)}
 }
-function env(g,t,a,peak,dec){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+dec)}
-function filt(src,type,f0,f1,dur,t,q=.7){const f=ac.createBiquadFilter();f.type=type;f.Q.value=q;f.frequency.setValueAtTime(f0,t);if(f1)f.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);src.connect(f);return f}
-// tone: oscillator with pitch glide, optional filter sweep [type,f0,f1,q]
-function tone(c,type,f0,f1,dur,peak,a=.004,fl=null,at=0){
-  const t=c.t+at,o=ac.createOscillator();o.type=type;o.frequency.setValueAtTime(f0,t);if(f1)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
-  const n=fl?filt(o,fl[0],fl[1],fl[2],dur,t,fl[3]):o,g=ac.createGain();n.connect(g);g.connect(c.g);env(g,t,a,peak,dur);o.start(t);o.stop(t+a+dur+.05);return o;
-}
-// noise: filtered white noise with a frequency sweep
-function hiss(c,type,f0,f1,dur,peak,a=.003,q=.8,at=0){
-  const t=c.t+at,s=ac.createBufferSource();s.buffer=noise;s.loop=true;const f=filt(s,type,f0,f1,dur,t,q),g=ac.createGain();f.connect(g);g.connect(c.g);env(g,t,a,peak,dur);
-  s.start(t,Math.random()*1.5);s.stop(t+a+dur+.05);
-}
-// sub: a sine thump for weight
-const sub=(c,f0,f1,dur,peak,at=0)=>tone(c,'sine',f0,f1,dur,peak,.003,null,at);
-// bell: inharmonic partials, the higher ones die first
-function bell(c,f,dur,peak,at=0){[[1,1],[2.76,.4],[5.4,.18],[8.93,.07]].forEach(([r,a],i)=>tone(c,'sine',f*r,0,dur/(1+i*.8),peak*a,.002,null,at))}
-// pad: two detuned saws per note through a slowly opening lowpass
-function pad(c,notes,dur,peak,cut=1400,a=.25,at=0){
-  const t=c.t+at;for(const f of notes)for(const det of [-8,8]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=det;
-    const fl=ac.createBiquadFilter();fl.type='lowpass';fl.Q.value=.8;fl.frequency.setValueAtTime(cut*.35,t);fl.frequency.linearRampToValueAtTime(cut,t+a+dur*.3);fl.frequency.linearRampToValueAtTime(cut*.4,t+a+dur);
-    const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak/notes.length,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+dur);
-    o.connect(fl);fl.connect(g);g.connect(c.g);o.start(t);o.stop(t+a+dur+.05)}
-}
-const hz=n=>440*2**((n-69)/12);
-
-// ---------- effects ----------
 const L={x:0,z:0,on:false};
 export function listener(x,z,on){L.x=x;L.z=z;L.on=on}
 function spatial(p,range=42){
   if(!p||p.x==null)return{v:1,pan:0,far:0};
   const dx=p.x-L.x,dz=p.z-L.z,d=Math.hypot(dx,dz);if(d>range)return null;
-  const k=1-d/range;return{v:k*k*.85+.15*k,pan:clamp(dx/24,-.8,.8),far:1-k};
+  const k=1-d/range;return{v:k*k*.8+.2*k,pan:clamp(dx/22,-.85,.85),far:1-k};
 }
-function gate(key,gap){if(!ac)return false;const t=ac.currentTime;if(t-(last.get(key)||-1)<gap)return false;last.set(key,t);return true}
+// continuous sound of a thing in the arena (fire, laser, cart). Call it every frame; it stops by itself when you do not
+const loops=new Map();
+export function emit(id,name,x,z,vol=1,rate=1,range=20){
+  if(!live()||!L.on)return;let E=loops.get(id);const s=spatial({x,z},range),t=ac.currentTime;if(!s){return}
+  if(!E){const b=bank.get('l.'+name)?.[0];if(!b||loops.size>=(LITE?4:8))return;const src=ac.createBufferSource(),g=ac.createGain(),p=ac.createStereoPanner();src.buffer=b;src.loop=true;g.gain.value=0;src.connect(g);g.connect(p);p.connect(N.sfx);src.start(t,Math.random()*b.duration);loops.set(id,E={s:src,g,p,at:0})}
+  E.seen=t;if(t-E.at<.06)return;E.at=t;E.g.gain.setTargetAtTime(vol*s.v,t,.05);E.p.pan.setTargetAtTime(s.pan,t,.05);E.s.playbackRate.setTargetAtTime(rate,t,.1);
+}
 
-const SFX={
-  // energy rifle: a filtered noise crack falling in pitch, a short muffled body and a sub kick
-  shot(c,o){const f=o.f||900;hiss(c,'bandpass',f*2.4,f*.7,.09,.5,.001,2.2);tone(c,'sawtooth',f*.5,f*.22,.07,.16,.002,['lowpass',1600,500]);sub(c,140,60,.08,.35)},
-  heavyShot(c,o){const f=o.f||400;hiss(c,'bandpass',f*3,f*.6,.16,.55,.002,1.6);tone(c,'sawtooth',f*.4,f*.15,.14,.2,.003,['lowpass',900,250]);sub(c,95,40,.18,.6)},
-  swing(c){hiss(c,'bandpass',500,2200,.15,.35,.03,1.4);hiss(c,'lowpass',900,300,.12,.15,.02)},
-  hit(c){sub(c,150,70,.07,.45);hiss(c,'lowpass',1800,500,.06,.35,.001)},
-  hitOut(c,o){hiss(c,'bandpass',2600,1400,.035,.45,.001,1.2);sub(c,170,80,.07,.45);if(o.big){sub(c,90,40,.18,.6);hiss(c,'lowpass',1200,200,.15,.3,.002)}},
-  hitIn(c){sub(c,110,42,.2,.85);hiss(c,'lowpass',700,150,.18,.55,.002)},
-  death(c,o){hiss(c,'lowpass',2200,120,.55,.5,.004,1.2);sub(c,(o.f||460)/5,32,.5,.55);tone(c,'sawtooth',(o.f||460)/4,40,.45,.12,.01,['lowpass',600,150])},
-  kill(c){sub(c,130,50,.18,.5);bell(c,1046,.7,.16,.04)},
-  // streak or multi-kill: a rising arpeggio, one note more for a bigger streak
-  streak(c,o){const n=clamp(o.n||2,2,6);for(let i=0;i<n;i++)bell(c,[523,659,784,1046,1318,1568][i],.35,.11,i*.07);sub(c,120,55,.2,.4)},
-  // teleport gate: a rising filtered whoosh with a glassy chime on top
-  // evade: a short whoosh; the Technik's blink chimes, the Strážce's shield bash thumps
-  evade(c,o){hiss(c,'bandpass',1400,500,.18,.35,.005,1.6);if(o.k==='technician')bell(c,1318,.3,.07,.02);else if(o.k==='guardian')sub(c,120,55,.16,.5)},
-  warp(c){hiss(c,'bandpass',400,3200,.35,.4,.02,2.5);tone(c,'sine',220,880,.3,.14,.01);bell(c,1568,.5,.08,.12)},
-  died(c){hiss(c,'lowpass',1600,60,1.3,.55,.01);sub(c,80,26,1.3,.8);pad(c,[hz(45),hz(52)],1.2,.18,600,.05)},
-  boom(c,o){const s=clamp(o.s||1,.3,3);sub(c,90/Math.sqrt(s)+20,24,.55+.35*s,.95);hiss(c,'lowpass',1800,70,.5+.4*s,.8,.003,.7);hiss(c,'bandpass',900,200,.25,.3,.002,.8)},
-  zap(c){const t=c.t,s=ac.createBufferSource();s.buffer=noise;s.loop=true;const f=filt(s,'bandpass',3200,1400,.3,t,5),am=ac.createGain(),g=ac.createGain();
-    am.gain.value=0;const l=ac.createOscillator(),lg=ac.createGain();l.frequency.value=55;lg.gain.value=.5;l.connect(lg);lg.connect(am.gain);
-    f.connect(am);am.connect(g);g.connect(c.g);env(g,t,.005,.5,.3);s.start(t,Math.random());s.stop(t+.4);l.start(t);l.stop(t+.4);sub(c,70,45,.25,.3)},
-  bolt(c){for(let i=0;i<3;i++)hiss(c,'bandpass',rnd(1800,3600),700,.05,.45,.001,3,i*.04);sub(c,80,40,.15,.3)},
-  cast(c,o){const f=o.f||420;hiss(c,'bandpass',f*1.5,f*5,.28,.3,.06,1.8);tone(c,'sine',f/2,f,.3,.14,.05);sub(c,110,70,.12,.25)},
-  ult(c,o){const f=o.f||220;hiss(c,'highpass',400,5000,.6,.3,.25,.7);pad(c,[f,f*1.5],.6,.22,2400,.25);sub(c,60,30,.9,.9,.5);hiss(c,'lowpass',1600,80,.8,.6,.003,.7,.5)},
-  tactic(c){hiss(c,'bandpass',700,2400,.18,.45,.015,1.6);sub(c,120,70,.1,.3)},
-  heal(c){tone(c,'sine',880,0,.6,.07,.08);tone(c,'sine',1320,0,.5,.05,.12);hiss(c,'highpass',5000,8000,.4,.04,.1)},
-  spawn(c){hiss(c,'bandpass',300,3000,.6,.25,.2,1.2);sub(c,50,90,.5,.4,.05);bell(c,784,.8,.06,.4)},
-  relicUp(c){pad(c,[hz(57),hz(64),hz(69)],1.8,.3,1800,.5);bell(c,hz(81),1.6,.1,.3);sub(c,55,40,1.2,.5)},
-  relicMine(c){pad(c,[hz(57),hz(64),hz(69),hz(73)],1.6,.32,2200,.08);sub(c,70,35,.8,.7);bell(c,hz(85),1.2,.08,.15)},
-  relicFoe(c){pad(c,[hz(45),hz(51),hz(56)],1.6,.32,900,.08);sub(c,60,28,1,.8);hiss(c,'lowpass',800,100,.9,.3,.05)},
-  warn(c){for(const at of [0,.32]){tone(c,'sawtooth',55,52,.26,.32,.01,['lowpass',500,200,2],at);sub(c,55,50,.26,.4,at)}},
-  wave(c,o){const r=o.b?hz(33):hz(36);pad(c,[r,r*1.5,r*2],1.6,.45,o.b?900:1300,.04);sub(c,r,r*.7,1.6,.9);hiss(c,'lowpass',1400,90,1,.4,.004)},
-  clear(c){pad(c,[hz(60),hz(64),hz(67),hz(72)],1.8,.25,2000,.35);bell(c,hz(84),1.4,.06,.3)},
-  point(c,o){bell(c,o.mine?hz(76):hz(64),1,.13);bell(c,o.mine?hz(83):hz(61),1,.1,.16)},
-  loot(c,o){const r=o.r||0;bell(c,hz(84+r*2),.9+r*.2,.08+r*.02);if(r>=3)bell(c,hz(91+r),1.1,.06,.12)},
-  click(c){hiss(c,'bandpass',2200,1800,.012,.18,.001,2)},
-  msg(c){bell(c,hz(81),.7,.08);bell(c,hz(88),.6,.05,.09)},
-  ping(c,o){const f=o.danger?hz(70):hz(84);bell(c,f,.5,.12);bell(c,o.danger?hz(66):f*1.5,.45,.09,.1);if(o.danger)sub(c,90,60,.15,.3)},
-  heart(c){sub(c,62,40,.15,.6);sub(c,56,36,.13,.45,.17)},
-  win(c){pad(c,[hz(48),hz(55),hz(60),hz(64),hz(67)],3.2,.5,2600,.6);sub(c,65,32,2,.8);bell(c,hz(84),2.4,.08,.7);hiss(c,'highpass',3000,9000,1.6,.06,.6)},
-  lose(c){pad(c,[hz(45),hz(52),hz(57),hz(60)],3,.45,900,.5);sub(c,55,30,2.4,.7);tone(c,'sine',hz(64),hz(62),2.2,.05,.6)},
-  levelUp(c){pad(c,[hz(60),hz(67),hz(72),hz(76)],2,.3,2800,.15);bell(c,hz(84),1.6,.09,.1);bell(c,hz(91),1.4,.06,.35)}
-};
-const LONG={died:1.8,relicUp:2.6,relicMine:2.2,relicFoe:2.2,wave:2,clear:2.5,win:4.2,lose:4,levelUp:2.6,ult:1.8,spawn:1.3,boom:1.8};
+// ---------- voices ----------
+const voices=[],last=new Map(),lastV=new Map();
+function gate(key,gap){const t=ac.currentTime;if(t-(last.get(key)??-9)<gap)return false;last.set(key,t);return true}
+function voice(name,{bus,vol=1,pan=0,rate=1,verb=0,cut=0,prio=1,at=0}){
+  const B=bank.get(name);if(!B)return null;let list=B.filter(Boolean),b=pick(list);if(list.length>1&&b===lastV.get(name))b=list[(list.indexOf(b)+1)%list.length];lastV.set(name,b);
+  // no free voice: the least important and quietest one ends, unless the new one is even less important
+  if(voices.length>=MAXV){let w=voices[0];for(const v of voices)if(v.prio<w.prio||v.prio===w.prio&&v.vol<w.vol)w=v;if(w.prio>prio||w.prio===prio&&w.vol>vol)return null;
+    const t=ac.currentTime;w.g.gain.setTargetAtTime(0,t,.01);w.s.stop(t+.06);voices.splice(voices.indexOf(w),1)}
+  const t=ac.currentTime+at,s=ac.createBufferSource(),g=ac.createGain(),p=ac.createStereoPanner();s.buffer=b;s.playbackRate.value=rate;g.gain.value=vol;p.pan.value=clamp(pan,-1,1);
+  if(cut){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=cut;f.Q.value=.4;s.connect(f);f.connect(g)}else s.connect(g);g.connect(p);p.connect(bus);
+  if(verb){const r=ac.createGain();r.gain.value=verb;p.connect(r);r.connect(N.verbIn)}
+  const V={s,g,vol,prio};voices.push(V);s.onended=()=>{const i=voices.indexOf(V);if(i>=0)voices.splice(i,1);p.disconnect()};s.start(t);return V;
+}
+// the sound of an event: the buffer, how much its pitch may vary, importance 0–3 and what it does to the music
+const HERO=new Set(['striker','guardian','technician','pyro','cryo','hook']);
+// never muffled, not even after your own death
+const CLEAR=new Set(['died','ping','msg','win','lose']);
+const MAP={
+  shot:o=>['shot.'+(HERO.has(o.k)&&o.k!=='guardian'&&o.k!=='hook'?o.k:'drone'),.05,1],heavyShot:o=>['shot.heavy',.05,2,0,0,o.boss?.85:1.05],
+  swing:o=>[o.boss?'swing.boss':o.k==='guardian'||o.k==='hook'?'swing.'+o.k:'swing.npc',.06,1],
+  hit:()=>['hit',.08,0],hitOut:o=>o.big?['hitBig',.03,3]:['hitOut',.03,2],hitIn:()=>['hitIn',.05,3],
+  death:o=>[o.npc?'death.npc':'death',.05,o.npc?1:2],bossDeath:()=>['death.boss',0,3,.7,1.8],died:()=>['died',0,3,.85,1.6],kill:()=>['kill',0,3,.25,.3],streak:o=>['streak.'+clamp(o.n||2,2,6),0,3,.4,.7],
+  cast:o=>['cast.'+(HERO.has(o.k)?o.k:'striker'),.02,2,0,0,[1,1.122,.891][o.slot|0]||1],ult:o=>['ult.'+(HERO.has(o.k)?o.k:'striker'),.01,3,.45,.9],evade:o=>[o.k==='technician'||o.k==='guardian'?'evade.'+o.k:'evade',.05,1],
+  boom:o=>{const s=o.s||1;return s<.8?['boom.s',.07,1]:s<1.9?['boom.m',.05,2,.25,.3]:['boom.l',.03,3,.5,.9]},zap:()=>['zap',.07,1],bolt:()=>['bolt',.06,2],
+  step:o=>o.boss?['step.boss',.05,1]:['step.'+sp()[2],.1,0],
+  relicUp:()=>['relicUp',0,3,.5,1.5],relicMine:()=>['relicMine',0,3,.6,1.3],relicFoe:()=>['relicFoe',0,3,.6,1.3],warn:()=>['warn',0,3,.3,.5],wave:o=>[o.b?'waveBoss':'wave',0,3,.6,1.4],clear:()=>['clear',0,3,.4,1],
+  point:o=>[o.mine?'point.mine':'point.foe',0,2,.3,.6],loot:o=>['loot.'+clamp(o.r|0,0,5),0,2],ping:o=>[o.danger?'pingDanger':'ping',0,3],
+  win:()=>['win',0,3,.95,3.5],lose:()=>['lose',0,3,.95,3.2],levelUp:()=>['levelUp',0,3,.6,1.6],go:()=>['go',0,3,.4,.8],ultReady:()=>['ultReady',0,3,.25,.5],heart:()=>['heart',0,2],
+  tactic:()=>['tactic',.04,1],jump:()=>['jump',.04,1],warp:()=>['warp',.03,2],land:()=>['land',.07,1]};
 export function play(name,pos=null,o={}){
-  const fn=SFX[name];if(!fn||!ac||cfg.mute)return;
-  if(!gate(name+(o.key||''),o.gap??.03))return;
-  const sp=o.ui||!L.on?{v:1,pan:0,far:0}:spatial(pos,o.range);if(!sp)return;
-  // distant sounds get more room and less level
-  const c=chain(o.ui?uiBus:sfxBus,sp.pan,(o.vol??1)*sp.v,LONG[name]||1,(o.verb??.18)+sp.far*.35);if(!c)return;
-  try{fn(c,o)}catch(e){console.warn(e)}
+  if(!live())return;if(!gate(name+(o.key||''),o.gap??.03))return;
+  const s=o.ui||!L.on?{v:1,pan:0,far:0}:spatial(pos,o.range);if(!s)return;
+  const [n,vary=0,prio=2,dk=0,len=0,rate=1]=MAP[name]?.(o)||[name];
+  // many sounds at once: each new one a little quieter
+  const crowd=voices.length>12?1-Math.min(.35,(voices.length-12)*.02):1,vol=(o.vol??1)*s.v*(o.ui?1:crowd);if(vol<.02)return;
+  const V=voice(n,{bus:o.ui&&(!L.on||o.dry||CLEAR.has(name))?N.ui:N.sfx,vol,pan:s.pan,rate:rate*(o.rate||1)*(1+rnd(-vary,vary)),verb:o.dry?0:(o.ui?.1:.16)+s.far*.5,cut:s.far>.25?18000*(1-s.far)**1.5+1400:0,prio:prio+(o.ui?1:0)});
+  if(V&&dk&&s.v>.4)duck(dk*s.v,len);
 }
 
 // ---------- music ----------
-// a chord per bar in A minor; bosses get a darker progression. Each style is a set of layers with its own tempo.
-const PROG={calm:[[45,52,57,60],[41,48,53,57],[48,55,60,64],[43,50,55,59]],match:[[45,52,57,60],[41,48,53,57],[48,55,60,64],[43,50,55,59]],
-  boss:[[45,52,57,60],[46,53,58,62],[41,48,53,56],[40,47,52,56]]};
-const STYLE={
-  ambient:{bpm:{calm:56,match:72,boss:80},lv:{calm:{pad:1,arp:.6,bass:.5,drums:0},match:{pad:.9,arp:.6,bass:.9,drums:.6},boss:{pad:.9,arp:.4,bass:1,drums:.9}}},
-  synth:{bpm:{calm:84,match:100,boss:112},lv:{calm:{pad:.9,arp:.6,bass:.3,drums:0},match:{pad:.7,arp:.7,bass:.9,drums:.75},boss:{pad:.7,arp:.8,bass:1,drums:.9}}},
-  pulse:{bpm:{calm:96,match:118,boss:126},lv:{calm:{pad:.8,arp:.2,bass:.6,drums:.25},match:{pad:.5,arp:.3,bass:1,drums:.85},boss:{pad:.6,arp:.4,bass:1,drums:1}}}
-};
-const MU={on:false,state:'calm',want:'calm',step:0,next:0,timer:0,layers:null};
+// a chord per bar in A minor (two bars in ambient), eight chords in a phrase; a boss gets a darker progression
+const Am=[45,52,57,60],F=[41,53,57,60],C=[48,55,60,64],G=[43,55,59,62],Dm=[38,53,57,62],Em=[40,52,55,59],Bb=[46,53,58,62],E=[40,52,56,59];
+const PROG={calm:[Am,F,C,G,Am,F,Dm,Em],match:[Am,Am,F,G,Am,C,Dm,E],boss:[Am,Bb,Am,F,Am,Bb,Dm,E]};
+const BPM={ambient:{calm:58,match:76,boss:84},synth:{calm:86,match:104,boss:116},pulse:{calm:98,match:122,boss:128}};
+// melodies: [step in two bars, chord tone, octave up, length in steps]
+const MEL=[[[0,2,1,6],[6,3,1,2],[8,1,1,8],[20,2,1,4],[24,3,1,6]],[[0,3,1,4],[4,2,1,4],[8,3,1,3],[11,1,2,5],[18,3,1,2],[20,2,1,4],[24,1,1,8]],[[2,1,2,4],[8,3,1,6],[16,2,1,3],[19,3,1,3],[22,1,2,8]]];
+const ROOT={pad:57,choir:57,bass:33,sub:33,pluck:69,bell:81,lead:69,stab:57,acid:45};
+const MU={on:false,want:'calm',state:'calm',silent:false,step:0,next:0,tension:0,I:.3,L:null};
+export function mood(m){MU.want=m;if(MU.on&&(m==='off'||MU.silent))MU.dirty=true}
+const target=()=>{let m=MU.want;if((m==='match'||m==='boss')&&!cfg.inMatch)m='off';return cfg.track==='off'?'off':m};
 function startMusic(){
-  if(MU.on||!ac)return;MU.on=true;
-  const mk=()=>{const g=ac.createGain();g.gain.value=0;g.connect(musBus);return g};
-  MU.layers={pad:mk(),arp:mk(),bass:mk(),drums:mk()};
-  const pv=ac.createGain();pv.gain.value=.6;MU.layers.pad.connect(pv);pv.connect(verb);
-  const av=ac.createGain();av.gain.value=.5;MU.layers.arp.connect(av);av.connect(verb);MU.layers.arp.connect(delay);
-  MU.next=ac.currentTime+.1;applyMood(true);
-  MU.timer=setInterval(schedule,25);
+  if(MU.on||!ac)return;MU.on=true;const g=(v,to)=>{const x=ac.createGain();x.gain.value=v;x.connect(to);return x};
+  MU.all=g(1,N.mus);MU.pump=g(1,MU.all);MU.L={pad:g(1,MU.pump),arp:g(1,MU.pump),bass:g(1,MU.pump),lead:g(1,MU.all),drums:g(1,MU.all)};
+  for(const [k,v] of [['pad',.5],['arp',.35],['lead',.5],['drums',.07]])if(N.mverb)MU.L[k].connect(g(v,N.mverb));MU.L.arp.connect(N.echo);MU.L.lead.connect(N.echo);
+  MU.next=ac.currentTime+.1;enter(target());setInterval(schedule,30);
 }
-// mood: 'calm' (hub, lobby), 'match', 'boss', 'off' (end screen, before the stinger)
-export function mood(m){MU.want=m;if(MU.on)applyMood()}
-function applyMood(now){
-  let m=MU.want;if((m==='match'||m==='boss')&&!cfg.inMatch)m='off';if(cfg.track==='off')m='off';
-  const st=STYLE[cfg.track]||STYLE.ambient,lv=m==='off'?{pad:0,arp:0,bass:0,drums:0}:st.lv[m],t=ac.currentTime;
-  for(const k in MU.layers)MU.layers[k].gain.setTargetAtTime(lv[k],t,now?.01:1.5);
-  if(m!=='off')MU.state=m;MU.silent=m==='off';
-}
+// moves to another mood: the clock starts a new phrase
+function enter(m){const was=MU.silent?'off':MU.state,t=Math.max(ac.currentTime,MU.next);MU.silent=m==='off';MU.dirty=false;
+  hold(MU.all.gain,ac.currentTime);MU.all.gain.setTargetAtTime(MU.silent?0:1,ac.currentTime,MU.silent?.35:.05);if(MU.silent)return;
+  if(m===MU.state&&was!=='off'&&MU.step)return;MU.state=m;MU.step=0;MU.I=m==='calm'?.3:.45;
+  const beat=60/BPM[cfg.track][m];N.dl.delayTime.setTargetAtTime(beat*.75,t,.05);N.dr.delayTime.setTargetAtTime(beat*.75,t,.05);
+  if(was!=='off'&&was!==m&&m!=='calm')note('drums','impact',t,0,.55)}
 function schedule(){
-  if(!ac||ac.state!=='running'||cfg.mute||cfg.music<=0||cfg.track==='off'){if(ac)MU.next=ac.currentTime+.05;return}
-  const st=STYLE[cfg.track]||STYLE.ambient;
-  while(MU.next<ac.currentTime+.2){if(!MU.silent)step16(cfg.track,MU.step,MU.next);MU.next+=60/st.bpm[MU.state]/4;MU.step=(MU.step+1)%512}
+  if(!live()||cfg.music<=0||cfg.track==='off'){if(ac)MU.next=ac.currentTime+.05;if(ac&&cfg.track==='off'&&!MU.silent)enter('off');return}
+  const now=ac.currentTime;if(MU.next<now)MU.next=now+.03;const m=target();if(MU.dirty||m==='off'&&!MU.silent)enter(m);
+  while(MU.next<now+.22){
+    if(!MU.silent){if(m!=='off'&&m!==MU.state&&MU.step%4===0)enter(m);
+      if(MU.step%16===0)MU.I=MU.state==='calm'?.3:MU.I+(clamp(MU.tension,0,1)-MU.I)*.6;
+      const b=60/BPM[cfg.track][MU.state]/4,sw=MU.step%2&&cfg.track==='ambient'?b*.12:0;try{SONG[cfg.track](MU.step%16,Math.floor(MU.step/16),MU.next+sw,b,MU.I,MU.state)}catch(e){console.warn(e)}
+      MU.next+=b;MU.step=(MU.step+1)%4096}
+    else MU.next=now+.3}
 }
-function v(layer,t,type,f,dur,peak,a,cut,cut2,q=.7,det=0){
-  const o=ac.createOscillator(),fl=ac.createBiquadFilter(),g=ac.createGain();o.type=type;o.frequency.value=f;o.detune.value=det;fl.type='lowpass';fl.Q.value=q;
-  fl.frequency.setValueAtTime(cut,t);if(cut2)fl.frequency.exponentialRampToValueAtTime(cut2,t+dur);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+dur);
-  o.connect(fl);fl.connect(g);g.connect(MU.layers[layer]);o.start(t);o.stop(t+a+dur+.05);
+function note(layer,name,t,midi,gain,dur=0,{cut=0,cut2=0,pan=0}={}){
+  const b=bank.get('m.'+name)?.[0];if(!b)return;const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;if(midi)s.playbackRate.value=2**((midi-ROOT[name])/12);
+  let o=s;if(cut){const f=ac.createBiquadFilter();f.type='lowpass';f.Q.value=1;f.frequency.setValueAtTime(cut,t);if(cut2)f.frequency.linearRampToValueAtTime(cut2,t+(dur||1));o.connect(f);o=f}
+  if(pan){const p=ac.createStereoPanner();p.pan.value=pan;o.connect(p);o=p}
+  o.connect(g);g.connect(MU.L[layer]);g.gain.setValueAtTime(gain,t);s.start(t);if(dur){g.gain.setTargetAtTime(0,t+dur,.06);s.stop(t+dur+.4)}s.onended=()=>g.disconnect();
 }
-function drum(t,type,f,dur,peak,q=.7){const s=ac.createBufferSource();s.buffer=noise;const fl=ac.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=ac.createGain();
-  g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);s.connect(fl);fl.connect(g);g.connect(MU.layers.drums);s.start(t,Math.random());s.stop(t+dur+.02)}
-function kick(t,peak,dec=.35){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(38,t+.14);
-  g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0001,t+dec);o.connect(g);g.connect(MU.layers.drums);o.start(t);o.stop(t+dec+.02)}
-function step16(style,step,t){
-  const P=PROG[MU.state],bars=style==='ambient'?2:1,bar=Math.floor(step/(16*bars))%4,s=step%(16*bars),ch=P[bar].map(hz),root=ch[0];
-  const beat=60/(STYLE[style].bpm[MU.state])/4,barDur=beat*16*bars,boss=MU.state==='boss';
-  if(style==='ambient'){
-    // long evolving pads, a sub drone, sparse glassy notes; in a match a soft heartbeat kick and a breathing hat
-    if(s===0){for(const f of ch)for(const det of [-6,6])v('pad',t,'sawtooth',f,barDur,.022,barDur*.35,500,900,.6,det);v('bass',t,'sine',root/2,barDur,.16,1.2,400)}
-    if(s%2===0&&Math.random()<.16){const n=ch[1+Math.floor(Math.random()*3)]*2;v('arp',t,'sine',n,1.6,.035,.01,3000);v('arp',t,'sine',n*2.76,.5,.006,.01,4000)}
-    if(s%8===0)kick(t,boss?.32:.22,.5);
-    if(s%8===4)drum(t,'bandpass',boss?900:600,.5,.05,1.2);
-    if(boss&&s%2===1)v('bass',t,'sawtooth',root/2,beat*.9,.05,.005,300,120,3);
-  }else if(style==='synth'){
-    // softer synthwave: pads, a triangle arpeggio through a lowpass, sidechain-feel bass, soft drums
-    if(s===0)for(const f of ch.slice(1))for(const det of [-7,7])v('pad',t,'sawtooth',f,barDur,.02,.5,900,1300,.6,det);
-    if(s%2===0||boss){const seq=[1,2,3,2,1,3,2,3],n=ch[seq[(s>>(boss?0:1))%8]]*2;v('arp',t,'triangle',n,.22,.04,.004,1800,600)}
-    if(s%2===0)v('bass',t,'sawtooth',root/2*(s%4===2?2:1),beat*1.6,.07,.004,700,160,3);
-    if(s%4===0)kick(t,.4);
-    if(s===4||s===12)drum(t,'bandpass',1400,.2,.09,.9);
-    if(s%2===0)drum(t,'highpass',8000,.04,s%4===2?.03:.018,.7);
-  }else{
-    // dark pulse: four on the floor, an off-beat sub bass, a filtered stab every other bar, ticking hats
-    if(s===0&&bar%2===0)for(const f of ch.slice(1))v('pad',t,'sawtooth',f,barDur*2,.016,1.5,500,800,.6);
-    if(s%4===0)kick(t,.5,.3);
-    if(s%4===2)v('bass',t,'sawtooth',root/2,beat*1.5,.09,.003,420,120,4);
-    if(s%2===1||boss)drum(t,'highpass',9000,.03,.02,.7);
-    if(s===12&&bar%2===1)v('arp',t,'square',ch[2]*2,.3,.025,.004,1100,300,2);
-    if(boss&&s%8===6)drum(t,'bandpass',300,.25,.08,2);
-  }
-}
+// the kick makes room for itself: pads and bass dip for a moment
+function kick(t,g,b,depth,name='kick'){note('drums',name,t,0,g);const p=MU.pump.gain;p.setTargetAtTime(1-depth,t,.006);p.setTargetAtTime(1,t+.05,b*1.3)}
+const chordOf=(st,i)=>PROG[st][i%8],deep=m=>m>=43?m-12:m;
+const melody=(k,s,bar,ch,f)=>{const at=s+(bar%2)*16;for(const [x,i,o,l] of MEL[k%3])if(x===at)f(ch[i]+12*o,l)};
+const SONG={
+  // wide pads and glass; in a match a slow pulse of soft drums, with a boss war drums and a choir
+  ambient(s,bar,t,b,I,st){
+    const ch=chordOf(st,bar>>1),ph=bar>>4,boss=st==='boss',fight=st!=='calm',D=b*22;
+    // every bar a new layer over the one that is fading, so the pads never stop
+    if(s===0){for(const [i,m] of ch.entries())note('pad','pad',t,i?m:m+12,i?.36:.26,D,{cut:fight?1500:1900,cut2:fight?900:2600});note('bass','sub',t,deep(ch[0]),.5,D);
+      if(boss||(bar>>1)%4>1||I>.7)for(const m of ch.slice(1,3))note('pad','choir',t,m+(boss?0:12),boss?.55:.3,D)}
+    if((bar>>2)%2===0)melody(ph,s,bar,ch,(m,l)=>note('lead','bell',t,m+12,.34,0,{pan:(l%3-1)*.4}));
+    if(!fight){if(s===8&&bar%4===3)note('arp','bell',t,ch[3]+24,.16);return}
+    if(s===0||s===10&&I>.3)kick(t,boss?.95:.75,b,.22,'kickSoft');
+    if(s%2===1&&I>.35)note('drums','shaker',t,0,s%4===3?.7:.4,0,{pan:.3});
+    if(s%2===0&&(I>.5||boss))note('bass','bass',t,deep(ch[0]),s%8?.2:.34,b*1.7,{cut:260+500*I});
+    if(I>.6&&s%2===0)note('arp','pluck',t,ch[[1,2,3,2,1,3,2,3][s>>1]]+12,.26,0,{cut:900+2200*I,pan:s%4?.4:-.4});
+    if(I>.55&&s===8)note('drums','clap',t,0,.35);
+    if(boss){const P=I>.6?[0,3,6,8,10,12,14]:[0,6,10,12];if(P.includes(s))note('drums','tom',t,0,s?.42:.6,0,{pan:(s%3-1)*.45});if(s===0&&bar%8===0)note('drums','impact',t,0,.5)}
+  },
+  // arpeggios over a driving bass, a gated snare and a lead that comes in when it gets tight
+  synth(s,bar,t,b,I,st){
+    const ch=chordOf(st,bar),boss=st==='boss',fight=st!=='calm',sec=bar%16,B=sec>7,fill=fight&&bar%8===7;
+    if(s===0)for(const m of ch.slice(1))note('pad','pad',t,m,fight?.3:.42,b*16,{cut:fight?1300:1900,cut2:B?2600:1200});
+    if(!fight){if(s===0)note('bass','bass',t,deep(ch[0]),.3,b*10,{cut:420});if(s%4===2||s%8===0)note('arp','pluck',t,ch[[1,3,2,3][(s>>2)%4]]+12,.3,0,{cut:2200,pan:s%8?.4:-.4});
+      if(B)melody(bar>>4,s,bar,ch,m=>note('lead','bell',t,m+12,.26));return}
+    if(s%2===0)note('bass','bass',t,deep(ch[0])+(s%8===6?12:0),s%4===2?.5:.38,b*1.6,{cut:500+1500*I});
+    if(I>.25||s%2===0)note('arp','pluck',t,ch[[1,2,3,2,3,1,2,3][s%8]]+(B&&s%16>7?24:12),s%4?.22:.32,0,{cut:900+3800*I,pan:s%2?.45:-.45});
+    if(s%4===0&&!(fill&&s>7)&&(boss||s%8===0||I>.4))kick(t,.62,b,.4);if(s===10&&!boss&&I>.55)kick(t,.45,b,.3);
+    if(s===4||s===12)note('drums','snare',t,0,.55);if(fill&&s>9)note('drums',s%2?'snare':'tom',t,0,.2+.04*(s-9),0,{pan:(s-12)*.18});
+    if(s%2===0||I>.6)note('drums','hat',t,0,s%4===2?.55:.3,0,{pan:.2});if(I>.5&&s%4===2)note('drums','hatOpen',t,0,.4,b*1.5,{pan:-.2});
+    if(s===0&&sec===0)note('drums','crash',t,0,.5);if(s===0&&bar%8===6&&I>.4)note('arp','riser',t,0,.5,b*30);
+    if(B&&(I>.5||boss)||I>.8)melody(1+(bar>>4),s,bar,ch,(m,l)=>note('lead','lead',t,m,.42,b*l*.95));
+  },
+  // four on the floor, a rolling bass, stabs and an acid line that opens up with the tension
+  pulse(s,bar,t,b,I,st){
+    const ch=chordOf(st,bar>>1),boss=st==='boss',fight=st!=='calm',sec=bar%16,B=sec>7,fill=fight&&bar%8===7&&s>11;
+    if(s===0&&bar%2===0)for(const m of ch.slice(1))note('pad','pad',t,m,fight?.2:.36,b*32,{cut:700,cut2:B?2200:900});
+    if(s%4===0&&!fill)kick(t,fight?.72:.4,b,fight?.5:.3);
+    if(s%4)note('bass','bass',t,deep(ch[0]),(s%4===2?.46:.28)*(fight?1:.6),b*.9,{cut:280+900*I});
+    if(!fight){if(s===8&&bar%2)note('arp','stab',t,ch[1],.16,0,{cut:1200});if(s%4===2)note('drums','shaker',t,0,.5);if(B)melody(bar>>4,s,bar,ch,m=>note('lead','bell',t,m+12,.22));return}
+    if(s%4===2)note('drums','hatOpen',t,0,.5,b*1.3);if(I>.35)note('drums','hat',t,0,s%2?.4:.22,0,{pan:.25});if(s===4||s===12)note('drums','clap',t,0,.5);
+    if([3,6,11].includes(s)&&(bar%2||I>.6))note('arp','stab',t,ch[1]+(boss?0:12),.3,0,{cut:900+3200*I,pan:s%2?.3:-.3});
+    if((I>.55||boss)&&(s*7+bar)%5<3)note('arp','acid',t,[ch[0],ch[0]+12,ch[1],ch[0],ch[3]][(s*3+bar)%5],.3,b*.95,{cut:500+3600*I*(.5+.5*Math.sin(bar*.7+s*.2)),pan:-.15});
+    if(fill)note('drums','clap',t,0,.2+.08*(s-11));if(s===0&&sec===0)note('drums','crash',t,0,.45);if(s===0&&bar%8===6&&I>.35)note('arp','riser',t,0,.55,b*30);if(s===0&&boss&&bar%8===0)note('drums','impact',t,0,.5);
+  }};
 
 // ---------- settings ----------
 export const settings=()=>({...cfg});
 const subs=new Set();export const onChange=f=>subs.add(f);
 export function set(k,val){
-  if(k==='mute')cfg.mute=!!val;else if(k==='inMatch')cfg.inMatch=!!val;else if(k==='track'){if(Object.hasOwn(TRACKS,val))cfg.track=val}
+  if(k==='mute'||k==='inMatch'||k==='night')cfg[k]=!!val;else if(k==='track'){if(Object.hasOwn(TRACKS,val)&&val!==cfg.track){cfg.track=val;MU.step=0;MU.dirty=true}}
   else if(k in DEF)cfg[k]=clamp(+val||0,0,1);
-  store.set('audio2',cfg);applyVolumes();if(MU.on)applyMood();
+  store.set('audio2',cfg);applyVolumes();if(!cfg.mute&&ac)begin();askMusic();askSpace();if(ac&&cfg.amb<=0)stopBed();
   if(!cfg.mute&&ac?.state==='suspended'&&!document.hidden)ac.resume().catch(()=>{});
   for(const f of subs)f();
 }
 export const toggleMute=()=>set('mute',!cfg.mute);
 export function panelHTML(){
   const sl=(k,n)=>`<label class="vol"><span>${n}</span><input type="range" min="0" max="100" step="5" data-vol="${k}" value="${Math.round(cfg[k]*100)}"><b>${Math.round(cfg[k]*100)}</b></label>`;
-  return`<div class="sndp">${sl('master','Celkem')}${sl('sfx','Efekty')}${sl('music','Hudba')}
+  return`<div class="sndp">${sl('master','Celkem')}${sl('sfx','Efekty')}${sl('amb','Prostředí')}${sl('music','Hudba')}
     <div class="vol"><span>Styl</span><div class="seg" data-track>${Object.entries(TRACKS).map(([k,n])=>`<button type="button" data-tr="${k}" aria-pressed="${cfg.track===k}">${n}</button>`).join('')}</div></div>
-    <label class="chk"><input type="checkbox" data-inmatch ${cfg.inMatch?'checked':''}> Hudba i během zápasu</label>
+    <label class="chk"><input type="checkbox" data-snd="inMatch" ${cfg.inMatch?'checked':''}> Hudba i během zápasu</label>
+    <label class="chk"><input type="checkbox" data-snd="night" ${cfg.night?'checked':''}> Noční režim: slabší basy a výbuchy</label>
     <button type="button" class="ghost sm" data-mute aria-pressed="${cfg.mute}">${cfg.mute?'Zvuk vypnutý · zapnout':'Vypnout veškerý zvuk'}</button><small class="help">Klávesa M zvuk rychle vypne a zapne.</small></div>`;
 }
 export function bindPanel(root){
-  root.querySelectorAll('[data-vol]').forEach(i=>i.oninput=()=>{set(i.dataset.vol,i.value/100);i.nextElementSibling.textContent=i.value});
+  root.querySelectorAll('[data-vol]').forEach(i=>{i.oninput=()=>{set(i.dataset.vol,i.value/100);i.nextElementSibling.textContent=i.value};
+    // a sample after moving the slider, so the volume can be judged
+    i.onchange=()=>{if(i.dataset.vol==='sfx'||i.dataset.vol==='master')play('shot',null,{ui:true,k:'striker'})}});
   root.querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{set('track',b.dataset.tr);root.querySelectorAll('[data-tr]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.tr===cfg.track))});
-  const im=root.querySelector('[data-inmatch]');if(im)im.onchange=()=>set('inMatch',im.checked);
+  root.querySelectorAll('[data-snd]').forEach(c=>c.onchange=()=>set(c.dataset.snd,c.checked));
   const m=root.querySelector('[data-mute]');if(m)m.onclick=()=>{toggleMute();m.setAttribute('aria-pressed',cfg.mute);m.textContent=cfg.mute?'Zvuk vypnutý · zapnout':'Vypnout veškerý zvuk'};
 }

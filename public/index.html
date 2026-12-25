@@ -329,6 +329,14 @@ h2.sec{margin:0;font-family:var(--display);font-size:30px;font-weight:800;letter
 .cc .newTag{position:absolute;right:12px;top:14px;padding:2px 6px;border-radius:5px;background:var(--c);color:#061018;font-family:var(--body);font-size:10px;font-weight:700;letter-spacing:.08em;vertical-align:middle}
 .cc[aria-pressed="true"]{border-color:var(--c);background:linear-gradient(200deg,color-mix(in srgb,var(--c) 46%,transparent),color-mix(in srgb,var(--c) 10%,transparent) 70%);box-shadow:0 0 0 1px var(--c),0 12px 34px color-mix(in srgb,var(--c) 24%,transparent)}
 .cc:hover{border-color:color-mix(in srgb,var(--c) 70%,transparent);transform:translateY(-2px)}
+.cc{padding:0 0 13px;gap:2px;grid-template-rows:auto}.cc>*:not(.cpic){margin-left:14px;margin-right:12px}
+.cc{isolation:isolate}.cpic{position:relative;z-index:-1;display:block;aspect-ratio:4/4.6;overflow:hidden;margin-bottom:-26px;background:radial-gradient(circle at 60% 35%,color-mix(in srgb,var(--c) 38%,transparent),transparent 70%);-webkit-mask-image:linear-gradient(#000 66%,transparent);mask-image:linear-gradient(#000 66%,transparent)}
+.cpic img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 18%;transition:transform .5s cubic-bezier(.2,.7,.2,1),filter .3s;filter:saturate(.85) brightness(.9)}
+.cpic svg{position:absolute;left:12px;top:12px;width:28px;height:28px;margin:0}
+.cc:hover .cpic img,.cc[aria-pressed="true"] .cpic img{transform:scale(1.05);filter:none}.cc>b{text-shadow:0 2px 14px #05070e}
+.chip.bossc{flex:1 1 170px;max-width:240px;padding:7px 7px 11px;border-radius:18px;overflow:hidden}.bossc img{display:block;width:100%;aspect-ratio:1.15;object-fit:cover;object-position:50% 30%;border-radius:12px;margin-bottom:9px;background:#05070e}.bossc b{display:block;font-weight:600;font-size:14.5px;margin:0 6px}.chip.bossc small{margin:2px 6px 0;line-height:1.4}
+@media (max-width:620px){.cpic{aspect-ratio:1}.chip.bossc{flex-basis:130px}}
+@media (prefers-reduced-motion:reduce){.cpic img{transition:none}}
 .modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 @media (max-width:900px){.modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.modes{grid-template-columns:1fr}}
@@ -811,7 +819,7 @@ body.trailer>*:not(#stage):not(#trailerTip){display:none!important}
         +'<button type="button" onclick="location.reload()" style="margin-top:8px;padding:10px 20px;font-weight:700;border:0;border-radius:3px;background:#ffc66d">Obnovit / Reload</button></div>';
       document.body.appendChild(shown);
       // which of the game's files the server does not have (the usual cause: a file left out of an upload)
-      var files=['client.js','i18n.js','lang-en.js','share.js','hub.js','data.js','sim.js','gfx.js','models.js','social.js','audio.js','settings.js','vendor/three@0.160.0/build/three.module.js','vendor/three@0.160.0/examples/jsm/postprocessing/Pass.js'];
+      var files=['client.js','i18n.js','lang-en.js','share.js','hub.js','data.js','sim.js','gfx.js','models.js','heroes.js','social.js','audio.js','sounds.js','settings.js','vendor/three@0.160.0/build/three.module.js','vendor/three@0.160.0/examples/jsm/postprocessing/Pass.js'];
       Promise.all(files.map(function(f){return fetch('/'+f,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?null:f},function(){return f})})).then(function(miss){
         miss=miss.filter(Boolean);var p=document.createElement('p');p.style.cssText='color:#ff8fa8;font-weight:700';
         p.textContent=miss.length?'Na serveru chybí: '+miss.join(', '):'Všechny soubory hry na serveru jsou.';shown.firstChild.appendChild(p)})}

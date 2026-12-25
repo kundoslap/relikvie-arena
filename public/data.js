@@ -93,6 +93,19 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12ze',title:'Nové modely hrdinů, bossů a arén',items:[
+    'Všech šest hrdinů, jejich zbraně i vzhledy mají nové modely s hladkými tvary, propracovaným brněním a svítícími obvody.',
+    'Hrdinové se hýbou přirozeněji. Běh, výstřel, kouzlení, zásah, omráčení i porážka mají vlastní pohyb a poražený opravdu padne na zem.',
+    'Deset bossů a všichni menší nepřátelé vypadají nově. Každého poznáš už podle obrysu.',
+    'Arény mají nové sloupy, brány za základnami, teleporty, lasery, trysky a pásy. Kolem stojí obří sochy, jeřáby, reaktory a radarové talíře.',
+    'Výběr hrdiny a bosse má portréty a všechny mapy mají nové obrázky.']},
+  {id:'2026-12zd',title:'Nový zvuk a hudba',items:[
+    'Všechny zvuky jsou nové. Každý hrdina má vlastní zbraň, schopnosti i ultimátku a zvuk se pokaždé trochu liší.',
+    'Podle zvuku poznáš, kde se co děje: vzdálené zvuky jsou tlumenější a každá aréna zní jinak. V jeskyni je dlouhá ozvěna, na střeše skoro žádná.',
+    'Přibyly kroky podle podlahy, zvuk prostředí (vítr, stroje, láva, bouřka, publikum) a zvuk pastí: trysky, lasery a pásy slyšíš dřív, než k nim dojdeš.',
+    'Hudba reaguje na zápas. Přidává, když jde do tuhého: v boji, při málo zdraví, v poslední minutě a v prodloužení.',
+    'Tichý tón ti řekne, že je schopnost znovu připravená, a výrazný, že je nabitá ultimátka. Poslední tři vteřiny odpočtu a posledních deset vteřin zápasu odtikává.',
+    'V nastavení zvuku je nový posuvník Prostředí a noční režim, který zeslabí basy a výbuchy.']},
   {id:'2026-12zc',title:'Nová grafika celé hry',items:[
     'Celá hra má nový vzhled. Arény mají skutečnou podlahu z desek, šestiúhelníků, kamene nebo ledu, lepší světla a odlesky a stojí nad nočním městem s rozsvícenými okny.',
     'Hrdinové, boti i bossové mají zaoblené pancíře, tmavé klouby a obrys v barvě týmu, takže je v boji líp poznáš. Tvůj hrdina má pod nohama zlaté závorky.',
