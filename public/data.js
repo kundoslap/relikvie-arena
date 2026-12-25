@@ -93,6 +93,12 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zf',title:'Hrdinové zblízka i v pohybu',items:[
+    'Brnění hrdinů, nepřátel a bossů má spáry mezi pláty, nýty, odřené hrany a tkaninu obleku. V aréně už nevypadá jako hladký plast.',
+    'Každý hrdina dostal nové díly: Lovec hřeben na helmě a náhradní články, Strážce znaky na ramenou a písty, Technik datovou desku a kabely, Žhář tlakový ventil a chladiče, Kryonik ledovou svatozář a Hákař lano od navijáku.',
+    'Postavy mají váhu. Při rozběhu, zastavení a prudké otočce se nakloní a plášť, kabely i řetězy se zhoupnou za nimi.',
+    'Když hrdina chvíli stojí, rozhlédne se a zkontroluje zbraň.',
+    'Zásah rozzáří jen obrysy a hrany. Postava pod palbou už celá nezbělá, takže je pořád vidět, kdo to je.']},
   {id:'2026-12ze',title:'Nové modely hrdinů, bossů a arén',items:[
     'Všech šest hrdinů, jejich zbraně i vzhledy mají nové modely s hladkými tvary, propracovaným brněním a svítícími obvody.',
     'Hrdinové se hýbou přirozeněji. Běh, výstřel, kouzlení, zásah, omráčení i porážka mají vlastní pohyb a poražený opravdu padne na zem.',

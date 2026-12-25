@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {CLASSES,NPCS,BOSSES,MAPS,TEAM_COL,skinOf,heightAt} from './sim.js';
 import {heroBody,foeBody,partGeo} from './heroes.js';
-import {LOOKS,floorMaterial,panelMaterial,surroundings,mapEnv,lavaFrag,spotTex,rbox,prism,mergeStatic,rimLight,shellMat,areaMat,FX_GEO,fxTime} from './gfx.js';
+import {LOOKS,floorMaterial,panelMaterial,surroundings,mapEnv,lavaFrag,spotTex,rbox,prism,mergeStatic,rimLight,armorLight,shellMat,areaMat,FX_GEO,fxTime} from './gfx.js';
 const PORTAL_COL=[0x7df9ff,0xff7de9];
 
 export const HDR=(c,k=2.4)=>new THREE.Color(c).multiplyScalar(k);
@@ -12,10 +12,11 @@ const rnd=(a,b)=>a+Math.random()*(b-a);
 // ---------- shared model pieces ----------
 // o: optional skin finish — metal (0..1, polished armour), dark (suit colour), accent (second armour colour)
 function kit(armorCol,glowCol,team,o={}){
-  const metal=o.metal??0,rim=TEAM_COL[team]??glowCol,tone=(c,k)=>{const q=new THREE.Color(c),h={};q.getHSL(h);return q.setHSL(h.h,Math.min(1,h.s*1.12),Math.min(.52,Math.max(h.l*k,o.min??.24)))};
-  const armor=rimLight(new THREE.MeshStandardMaterial({color:tone(armorCol,1.3),metalness:.22+.6*metal,roughness:.36-.2*metal,envMapIntensity:1.25+.6*metal,vertexColors:!!o.vc,transparent:true,emissive:0x000000}),rim,o.rim??.75);
-  const dark=rimLight(new THREE.MeshStandardMaterial({color:o.dark!=null?new THREE.Color(o.dark).multiplyScalar(1.5):0x232a3a,metalness:.35,roughness:.55,envMapIntensity:.9,vertexColors:!!o.vc,transparent:true,side:o.vc?THREE.FrontSide:THREE.DoubleSide,emissive:0x000000}),rim,.5);
-  const accent=rimLight(new THREE.MeshStandardMaterial({color:o.accent!=null?tone(o.accent,1.35):tone(armorCol,.6).lerp(new THREE.Color(0x2b3346),.62),metalness:.45+.45*metal,roughness:.32-.15*metal,envMapIntensity:1.25+.6*metal,vertexColors:!!o.vc,transparent:true,side:o.vc?THREE.FrontSide:THREE.DoubleSide,emissive:0x000000}),rim,.75);
+  const metal=o.metal??0,rim=TEAM_COL[team]??glowCol,tone=(c,k)=>{const q=new THREE.Color(c),h={};q.getHSL(h);return q.setHSL(h.h,Math.min(1,h.s*1.5),Math.min(.52,Math.max(h.l*k,o.min??.21)))};
+  const lit=o.vc?armorLight:(m,c,k)=>rimLight(m,c,k);
+  const armor=lit(new THREE.MeshStandardMaterial({color:tone(armorCol,1.3),metalness:.22+.6*metal,roughness:.38-.2*metal,envMapIntensity:1.05+.6*metal,vertexColors:!!o.vc,transparent:true,emissive:0x000000}),rim,o.rim??.75,[1,1,0]);
+  const dark=lit(new THREE.MeshStandardMaterial({color:o.dark!=null?new THREE.Color(o.dark).multiplyScalar(1.5):0x232a3a,metalness:.35,roughness:.55,envMapIntensity:.9,vertexColors:!!o.vc,transparent:true,side:o.vc?THREE.FrontSide:THREE.DoubleSide,emissive:0x000000}),rim,.5,[0,.4,1]);
+  const accent=lit(new THREE.MeshStandardMaterial({color:o.accent!=null?tone(o.accent,1.35):tone(armorCol,.6).lerp(new THREE.Color(0x2b3346),.62),metalness:.45+.45*metal,roughness:.32-.15*metal,envMapIntensity:1.25+.6*metal,vertexColors:!!o.vc,transparent:true,side:o.vc?THREE.FrontSide:THREE.DoubleSide,emissive:0x000000}),rim,.75,[.6,1,0]);
   const glow=new THREE.MeshBasicMaterial({color:HDR(glowCol,2.1),transparent:true,side:THREE.DoubleSide});
   const tglow=new THREE.MeshBasicMaterial({color:HDR(TEAM_COL[team]??0xffffff,1.9),transparent:true,side:THREE.DoubleSide});
   return{armor,dark,accent,glow,tglow,mats:[armor,dark,accent,glow,tglow],flash:[armor,dark,accent]};
@@ -44,7 +45,7 @@ function common(root,K,team,scale,radius){
 const RADIUS={striker:.68,guardian:.94,technician:.71,pyro:.76,cryo:.68,hook:.8};
 export function buildHero(k,team,skinKey){
   const skin=skinOf(k,skinKey),K=kit(skin.armor,skin.glow,team,{metal:skin.metal,dark:skin.dark,accent:skin.accent,vc:true}),root=new THREE.Group(),body=new THREE.Group();root.add(body);body.scale.setScalar(1.08);
-  let cape=null;if(skin.cape!=null){cape=rimLight(new THREE.MeshStandardMaterial({color:new THREE.Color(skin.cape).multiplyScalar(1.4),metalness:.1,roughness:.75,vertexColors:true,transparent:true}),TEAM_COL[team]??skin.glow,.5);K.mats.push(cape);K.flash.push(cape)}
+  let cape=null;if(skin.cape!=null){cape=armorLight(new THREE.MeshStandardMaterial({color:new THREE.Color(skin.cape).multiplyScalar(1.4),metalness:.1,roughness:.75,vertexColors:true,transparent:true}),TEAM_COL[team]??skin.glow,.5,[0,.6,.5]);K.mats.push(cape);K.flash.push(cape)}
   const C=common(root,K,team,1,RADIUS[k]||.7);
   const M={root,body,drone:null,hero:null,...C,mats:K.mats,flash:K.flash,height:2.4,fx:skin.fx||null};
   M.ready=heroBody(k,skin,[K.armor,K.dark,K.accent,K.glow,K.tglow,cape||K.dark],body).then(h=>{M.hero=h.player;if(h.drone){M.drone=h.drone;root.add(h.drone)}},e=>{console.error('Model hrdiny se nenačetl:',e.message);

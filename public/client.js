@@ -439,7 +439,7 @@ function atkSound(e,v){
 }
 const EV={
   dmg:e=>{floatText(e,e.a,e.o?'dot':e.s&&e.s===G.you?'out':e.g===G.you?'in':'dmg');burst(e,e.c,e.o?2:6,4,2,.35);
-    const v=views.get(e.g);if(v&&!e.o){v.flash=.14;if(e.a>=12)v.model.hero?.hurt()}if(e.g===G.you&&!e.o){G.shake=Math.max(G.shake,Math.min(.6,e.a/80));if(e.a>=40){screenFlash(.5);buzz(25,250)}}
+    const v=views.get(e.g);if(v&&!e.o){if(v.flash<.03)v.flash=.14;if(e.a>=12)v.model.hero?.hurt()}if(e.g===G.you&&!e.o){G.shake=Math.max(G.shake,Math.min(.6,e.a/80));if(e.a>=40){screenFlash(.5);buzz(25,250)}}
     if(!e.o){if(e.g===G.you)ui('hitIn',{gap:.09,vol:Math.min(1.1,.5+e.a/60)});else if(e.s===G.you)ui('hitOut',{gap:.04,big:e.a>=60,vol:.8});else sfx('hit',e,{gap:.05,vol:.8})}},
   heal:e=>{floatText(e,'+'+e.a,'heal');if(e.g===G.you&&e.a>=8)ui('heal',{gap:.5,vol:.7})},
   txt:e=>floatText(e,e.s,e.c),

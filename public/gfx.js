@@ -201,6 +201,37 @@ export function rimLight(m,color,k=1){const c=new THREE.Color(color).multiplySca
   m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};s.fragmentShader='uniform vec3 uRim;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.);}\n#include <opaque_fragment>`)};
   m.customProgramCacheKey=()=>'rim';return m}
 
+// The armour of heroes and machines. Their vertices carry three numbers in the colour attribute: shading in the corners,
+// worn edges and the shade of the part. Seams, grime and the weave of the suit come from one small texture that is laid
+// over the model in its rest position, so it stays on the plates while the hero moves. pat = [seams, grime, weave].
+const detailTex=new THREE.Texture();detailTex.wrapS=detailTex.wrapT=THREE.RepeatWrapping;detailTex.anisotropy=4;let detailOn=null;
+export function loadDetail(on){if(detailOn!==null)return;detailOn=on;if(!on)return;const im=new Image();im.onload=()=>{detailTex.image=im;detailTex.needsUpdate=true;detailTex.userData.ready=true};im.src='/models/detail.png'}
+const ready=new Uint8Array([0,0,0,255]),blankTex=new THREE.DataTexture(ready,1,1);blankTex.needsUpdate=true;
+export function armorLight(m,color,k,pat){
+  const c=new THREE.Color(color).multiplyScalar(k),tex={value:blankTex},p=new THREE.Vector3(...pat);m.vertexColors=true;
+  m.userData.pick=()=>{if(detailTex.userData.ready)tex.value=detailTex};
+  m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};s.uniforms.uDet=tex;s.uniforms.uPat={value:p};
+    s.vertexShader='varying vec3 vB,vBn;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvB=position;vBn=normal;');
+    s.fragmentShader='uniform vec3 uRim,uPat;uniform sampler2D uDet;varying vec3 vB,vBn;\n'+s.fragmentShader
+      .replace('#include <color_fragment>',`vec3 dt=vec3(0.);
+        #ifdef DETAIL
+        {vec3 w=pow(abs(normalize(vBn)),vec3(6.));w/=w.x+w.y+w.z;vec3 q=vB*1.25;dt=(texture2D(uDet,q.zy).rgb*w.x+texture2D(uDet,q.xz).rgb*w.y+texture2D(uDet,q.xy).rgb*w.z)*uPat;}
+        #endif
+        float seam=dt.r+dt.b*.6;diffuseColor.rgb*=vColor.r*(.72+.56*vColor.b)*(1.-.68*seam)*mix(.7,1.1,smoothstep(.1,1.9,vB.y));
+        diffuseColor.rgb+=(diffuseColor.rgb*.9+.035)*vColor.g;`)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+.32*dt.g-.12*vColor.g,.08,1.);')
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        #ifdef DETAIL
+        {vec3 p=-vViewPosition,sx=dFdx(p),sy=dFdy(p),r1=cross(sy,normal),r2=cross(normal,sx);float d=dot(sx,r1),h=-seam*.005;vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);normal=normalize(abs(d)*normal-g);}
+        #endif`)
+      // a hit lights up the outline and the edges instead of bleaching the whole body
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));totalEmissiveRadiance*=.22+1.9*fr*fr+.8*vColor.g;}')
+      .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+        {float o=vColor.r*vColor.r*(1.-.6*seam);reflectedLight.indirectSpecular*=o;reflectedLight.indirectDiffuse*=mix(.55,1.,vColor.r);}`)
+      .replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.4)*(.35+.65*vColor.r);}\n#include <opaque_fragment>`)};
+  if(detailOn)m.defines={...m.defines,DETAIL:1};m.customProgramCacheKey=()=>'armor';return m;
+}
+
 // ---------- effect shapes ----------
 // Vertex colours fade the shapes: rings glow at the outer edge and fade inwards, columns fade upwards, swings trail off.
 // In additive blending black is transparent, so this costs nothing in the shader.
