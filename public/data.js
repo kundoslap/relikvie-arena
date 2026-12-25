@@ -93,6 +93,9 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zg',title:'Hrdinové jsou vždy vidět',items:[
+    'Opraveno: když se model hrdiny nestáhl, zůstal po něm jen kruh a stín. Teď ho hned zastoupí jednoduchá postava, hra stahování sama opakuje a po dokončení ji vymění za správný model.',
+    'Modely se po nasazení nové verze načtou mnohem rychleji, protože je server připraví za zlomek času.']},
   {id:'2026-12zf',title:'Hrdinové zblízka i v pohybu',items:[
     'Brnění hrdinů, nepřátel a bossů má spáry mezi pláty, nýty, odřené hrany a tkaninu obleku. V aréně už nevypadá jako hladký plast.',
     'Každý hrdina dostal nové díly: Lovec hřeben na helmě a náhradní články, Strážce znaky na ramenou a písty, Technik datovou desku a kabely, Žhář tlakový ventil a chladiče, Kryonik ledovou svatozář a Hákař lano od navijáku.',

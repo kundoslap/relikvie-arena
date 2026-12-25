@@ -40,23 +40,31 @@ function common(root,K,team,scale,radius){
 }
 
 // ---------- heroes ----------
-// The model comes from /models/ (see heroes.js); until it is there, only the ring on the floor is drawn. If it cannot be
-// loaded at all, a plain figure in the hero's colours stands in, so a match stays playable.
+// The model comes from /models/ (see heroes.js). Until it is there, a plain figure in the hero's colours stands in.
 const RADIUS={striker:.68,guardian:.94,technician:.71,pyro:.76,cryo:.68,hook:.8};
 export function buildHero(k,team,skinKey){
   const skin=skinOf(k,skinKey),K=kit(skin.armor,skin.glow,team,{metal:skin.metal,dark:skin.dark,accent:skin.accent,vc:true}),root=new THREE.Group(),body=new THREE.Group();root.add(body);body.scale.setScalar(1.08);
   let cape=null;if(skin.cape!=null){cape=armorLight(new THREE.MeshStandardMaterial({color:new THREE.Color(skin.cape).multiplyScalar(1.4),metalness:.1,roughness:.75,vertexColors:true,transparent:true}),TEAM_COL[team]??skin.glow,.5,[0,.6,.5]);K.mats.push(cape);K.flash.push(cape)}
   const C=common(root,K,team,1,RADIUS[k]||.7);
   const M={root,body,drone:null,hero:null,...C,mats:K.mats,flash:K.flash,height:2.4,fx:skin.fx||null};
-  M.ready=heroBody(k,skin,[K.armor,K.dark,K.accent,K.glow,K.tglow,cape||K.dark],body).then(h=>{M.hero=h.player;if(h.drone){M.drone=h.drone;root.add(h.drone)}},e=>{console.error('Model hrdiny se nenačetl:',e.message);
-    standIn(body,K)});
+  M.ready=bring(root,body,K,()=>heroBody(k,skin,[K.armor,K.dark,K.accent,K.glow,K.tglow,cape||K.dark],body),h=>{M.hero=h.player;if(h.drone){M.drone=h.drone;root.add(h.drone)}});
   return M;
 }
 
 // ---------- machines ----------
-// if a model cannot be loaded, a plain figure stands in
-function standIn(body,K,w=.7){const {armor,dark,glow}=K;for(const m of [armor,dark]){m.vertexColors=false;m.needsUpdate=true}
-  box(body,w,.75,w*.6,armor,0,1.4,0,.7);box(body,.36,.36,.36,armor,0,1.98,0);box(body,.3,.06,.04,glow,0,2,.18);for(const s of [-1,1]){box(body,.22,1,.26,dark,s*w*.26,.52,0);box(body,.18,.75,.2,dark,s*w*.66,1.4,0)}}
+// Loads a model into `body`. A plain figure stands in when that takes longer than a moment or fails, so nobody is ever
+// invisible; a failed download is tried again every few seconds and the figure is then exchanged for the model.
+function bring(root,body,K,load,done,w){
+  let fig=null,ok=false,n=0;const show=()=>{if(!ok&&!fig)fig=standIn(body,K,w)};setTimeout(()=>{if(root.parent)show()},700);
+  const go=()=>load().then(r=>{ok=true;if(fig){fig.remove();fig=null}done(r)},e=>{show();if(!n)console.error('Model se nenačetl, zkusím to znovu:',e.message);if(n++<40)setTimeout(()=>{if(root.parent)go()},3000)});
+  return go();
+}
+// It has materials of its own: the shader of the armour needs the shading stored in the real models.
+function standIn(body,K,w=.7){
+  const g=new THREE.Group(),own=[K.armor,K.dark].map(m=>new THREE.MeshStandardMaterial({color:m.color,metalness:.25,roughness:.5,transparent:true})),[armor,dark]=own,glow=K.glow;K.mats.push(...own);K.flash.push(...own);body.add(g);
+  box(g,w,.75,w*.6,armor,0,1.4,0,.7);box(g,.36,.36,.36,armor,0,1.98,0);box(g,.3,.06,.04,glow,0,2,.18);for(const s of [-1,1]){box(g,.22,1,.26,dark,s*w*.26,.52,0);box(g,.18,.75,.2,dark,s*w*.66,1.4,0)}
+  return{remove(){body.remove(g);for(const m of own){for(const l of [K.mats,K.flash]){const i=l.indexOf(m);if(i>=0)l.splice(i,1)}m.dispose()}}};
+}
 // connects the bones the game turns: legs and arms swing, knees follow
 function limbs(M,b){Object.assign(M,{bones:b,legL:b.legL||null,legR:b.legR||null,armL:b.armL||null,armR:b.armR||null})}
 function knees(M,amp){const b=M.bones;if(!b?.shinL)return;for(const s of ['L','R']){const l=b['leg'+s].rotation.x,k=.08+Math.max(0,l)*1.1+amp*.12;b['shin'+s].rotation.x=k;b['foot'+s].rotation.x=-(k+l)*.6;b['fore'+s].rotation.x=-.28-amp*.25+Math.min(0,b['arm'+s].rotation.x+.4)*.2}}
@@ -75,7 +83,7 @@ export function buildNpc(key,team){
       if(hover&&!crystal){body.rotation.x+=((amp||0)*.28-body.rotation.x)*Math.min(1,dt*6)}
       if(b.head&&key==='sentinel')b.head.rotation.y=Math.sin(t*.9+root.id)*.12*(1-(amp||0));
       knees(M,amp||0)}};
-  M.ready=foeBody('npc',key==='fshard'?'shard':key,[K.armor,K.dark,K.accent,K.glow,tg],body).then(b=>limbs(M,b),e=>{console.error('Model nepřítele se nenačetl:',e.message);standIn(body,K)});
+  M.ready=bring(root,body,K,()=>foeBody('npc',key==='fshard'?'shard':key,[K.armor,K.dark,K.accent,K.glow,tg],body),b=>limbs(M,b));
   return M;
 }
 
@@ -101,7 +109,7 @@ export function buildBoss(key){
         else if(n==='wing'){const s=i%2?-1:1;o.rotation.z=s*Math.sin(t*3-(i>>1)*.6)*.16;o.rotation.y=-s*(.12+.1*Math.sin(t*3-(i>>1)*.6-1))}
         else if(key==='matrona'){const q=t*8+(i%2?Math.PI:0)+(i>>1)*2.1;o.rotation.y=Math.sin(q)*.28*amp;o.rotation.z=(i%2?-1:1)*Math.max(0,Math.cos(q))*.22*amp}
         else o.rotation.x=Math.sin(t*8+(i===1||i===2?Math.PI:0))*.42*amp}}};
-  M.ready=foeBody('boss-'+key,key,[K.armor,K.dark,K.accent,K.glow,K.tglow],body).then(b=>{limbs(M,b);all=Object.entries(b).map(([n,o])=>{const m=/^(book|tail|wing|paw)(\d)$/.exec(n);return m&&[m[1],+m[2],o]}).filter(Boolean)},e=>{console.error('Model bosse se nenačetl:',e.message);standIn(body,K,1.3)});
+  M.ready=bring(root,body,K,()=>foeBody('boss-'+key,key,[K.armor,K.dark,K.accent,K.glow,K.tglow],body),b=>{limbs(M,b);all=Object.entries(b).map(([n,o])=>{const m=/^(book|tail|wing|paw)(\d)$/.exec(n);return m&&[m[1],+m[2],o]}).filter(Boolean)},1.3);
   return M;
 }
 
