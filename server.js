@@ -142,7 +142,8 @@ const humans=room=>[...room.clients.values()];
 const maxPlayers=room=>S.MODES[room.mode].max;
 const QUICK_WAIT=20000; // a quick-play room starts on its own after this, the rest is filled with bots
 const RANKED_WAIT=12000; // a ranked room with an opponent starts this long after the last player joined (at once when full)
-// Static files are compressed once (brotli and gzip, off the main thread so matches keep their 30 Hz) and kept in
+// Static files are compressed once, big ones only lightly: the best brotli level takes two seconds per hero model on a
+// fast computer and minutes on a small server, and players would wait for the models all that time (brotli and gzip, off the main thread so matches keep their 30 Hz) and kept in
 // memory until the file changes. The ETag lets a returning player's browser keep its copy: Cache-Control no-cache
 // still asks every time, so a new deploy reaches everyone at once, but the answer is an empty 304 when nothing changed.
 const brotli=promisify(zlib.brotliCompress),gzip=promisify(zlib.gzip);
@@ -151,7 +152,7 @@ function asset(key,mtime,type,make){
   const hit=ASSETS.get(key);if(hit&&hit.mtime===mtime)return hit.p;
   const p=(async()=>{let raw=await make();if(typeof raw==='string')raw=Buffer.from(raw);
     const a={type,raw,etag:'W/"'+createHash('sha1').update(raw).digest('base64url').slice(0,22)+'"'};
-    if(PACK.test(type)&&raw.length>1024)[a.br,a.gz]=await Promise.all([brotli(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:raw.length}}),gzip(raw,{level:9})]);
+    if(PACK.test(type)&&raw.length>1024)[a.br,a.gz]=await Promise.all([brotli(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:raw.length>60000?5:9,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:raw.length}}),gzip(raw,{level:6})]);
     return a})();
   p.catch(()=>ASSETS.delete(key));
   if(ASSETS.size>300)ASSETS.clear(); // index.html is kept per site address; a flood of made-up Host headers must not grow this
