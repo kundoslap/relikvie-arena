@@ -246,7 +246,7 @@ Po sedmém dni řada začne znovu. Když hráč den vynechá, začíná znovu od
 - Vzhledy: deset pro každé povolání. Pět základních (úroveň 5, obchod, relikviový z bossů, neonový ze sezónního průkazu) a pět **legendárních** (★) inspirovaných archetypy hrdinů z komiksů a filmů, s vlastními jmény a znaky: Noční mstitel, Rudý akrobat, Smaragdový lučištník, Rudý blesk, Hvězdný tulák (Lovec); Železný titán, Hvězdný štít, Smaragdový kolos, Syn bouře, Muž z oceli (Strážce); Mistr mystiky, Šarlatová čarodějka, Kyborg, Smaragdový strážce, Vibraniový panter (Technik); Živá pochodeň, Pekelný jezdec, Fénix, Mrazivý doktor, Démon výhně (Žhář). Legendární vzhledy mají víc doplňků (helmy, masky, uši, reaktor, znak na hrudi, křídla, nárameníky, svatozář, toulec, lebka, čelenka, okřídlená přilba, amulet, opasek), kovový lesk, vlastní barvu pláště a stopu částic za postavou (jiskry, uhlíky, mráz, stín, hvězdy, blesky, runy). Kupují se v Obchodě (1600–3500 kreditů), odemykají úrovní (25, 30, 35) nebo stříbrným stupněm úspěchu. V Postavě jde každý zamčený vzhled prohlédnout na modelu.
 - Žebříček: hodnocená sezóna, nejvyšší úrovně, klany podle úrovně, **klany tohoto týdne** (výhry členů od pondělí a počet aktivních členů; jen klany, které tento týden vyhrály) a **nejdelší série v PvP** (nejvíc zničení bez pádu v jednom zápase, od 3, při shodě rozhoduje víc zničení naráz). Prázdné tabulky se neukazují.
 
-**Náhledy map** (listopad 2026): každá mapa má v `public/maps/<klíč>.jpg` snímek celé arény shora (560 × 350, asi 30 kB). Ukazuje se ve výběru mapy na kartě Hrát, v lobby založené místnosti vedle vybrané mapy s jejím popisem a u každé mapy při hlasování v rychlé hře. Když obrázek chybí, karta se ukáže bez něj. Snímky se dělají ze hry samotné: ukázkový režim (`?trailer`) s kamerou nad středem arény ve zkušební kopii serveru, pak zmenšení do JPG. Nová mapa potřebuje nový snímek. Server posílá `.jpg` jako `image/jpeg`.
+**Náhledy map** (listopad 2026): každá mapa má v `public/maps/<klíč>.jpg` snímek celé arény shora (800 × 500, asi 120 kB). Ukazuje se ve výběru mapy na kartě Hrát, v lobby založené místnosti vedle vybrané mapy s jejím popisem a u každé mapy při hlasování v rychlé hře. Když obrázek chybí, karta se ukáže bez něj. Od prosince 2026 jsou to rendery z Blenderu, viz Modely z Blenderu. Nová mapa potřebuje nový snímek. Server posílá `.jpg` jako `image/jpeg`.
 
 **Kryonik** (listopad 2026): měl nejslabší základní útok ze všech (16 poškození každých 0,44 s, asi 36 za sekundu; ostatní 45 až 60) a v týmových režimech vyhrával 30 až 46 %. Ledová střepina teď dává 18. Měřeno 200 zápasy botů na režim a v Souboji 30 zápasy na každou dvojici a stranu: Aréna 46 → 56 %, Konvoj asi 32 → 39 %, Souboj 43 → 58 %, Ovládnutí, Relikviobal a Únos kolem 40 % beze změny. Zkoušené a zamítnuté: střepina 19 (Souboj 65 %), silnější štít Ledového krunýře pro spojence (v Konvoji ho pole vozu stejně půlí, v Aréně Kryonik moc zesílil). Měření dělají skripty ve složce `nastroje` vedle projektu (`modebal.mjs`, `duel.mjs`, `regrese.mjs`).
 
@@ -377,7 +377,16 @@ Kdo má slabší počítač nebo notebook, ať nastaví limit 30 FPS a vypne ži
 - Až na konec: 1, 5 a 20 výher v Konvoji, kdy vůz dojel až na konec (statistika `convoyEnds`, výhra na čas se nepočítá; titul Nezastavitelný konvoj);
 - Věrnost: 1, 4 a 12 dokončených sedmidenních řad denních odměn. Postup se čte z profilu (zápasy, výhry, zničení, MVP, relikvie, poškození, léčení, bossové, vlny, kampaň, úroveň, vzhledy, tituly, prodeje na tržišti, hodnocené zápasy a nejvyšší divize, přátelé, úroveň klanu). Odemčené stupně se ukážou na konci zápasu, odměny se vyzvedávají jednotlivě nebo najednou. Body úspěchů jsou v žebříčku.
 
-**Zvuk a hudba:** všechno se syntetizuje přímo v prohlížeči (Web Audio), bez zvukových souborů. Efekty mají vlastní zvuk podle povolání a typu útoku (střely, seky, schopnosti, ultimátky, taktické akce), zásahy rozlišují, jestli zasahuješ ty, nebo jsi zasažen, dál výbuchy, výboje, smrti, varování bossů, relikvie, obsazené body, vlny, kořist podle vzácnosti, srdeční tep při nízkém zdraví a znělky na konci zápasu. Efekty jsou vrstvené (šum, basový úder, filtrované tóny, společný dozvuk), bez ostrých výšek. Zvuky ve světě slábnou se vzdáleností, vzdálené mají víc prostoru a jsou ve stereu podle strany. Hudba je generovaná ve třech stylech: Ambient (temný filmový, výchozí), Synthwave a Puls (temná elektronika), nebo vypnutá. Je klidná v menu, v zápase přidá basu a rytmus a u bossů ztemní a zrychlí; volba „Hudba i během zápasu“ ji v zápase vypne. Hlasitost (celkem, efekty, hudba), styl hudby a úplné vypnutí zvuku se nastavují tlačítkem Zvuk v hubu nebo v menu zápasu (Esc), klávesa M zvuk vypne a zapne.
+**Zvuk a hudba** (prosinec 2026): hra nestahuje žádné zvukové soubory, všechno si spočítá sama.
+
+- `public/sounds.js` obsahuje návrh všech zvuků (`fx`), smyček prostředí a pastí (`loop`), hudebních nástrojů (`inst`) a dozvuků (`ROOMS`). Každý zvuk se skládá z vrstev: náraz, tělo, basový úder, textura a dozvuk. Soubor nepoužívá nic z prohlížeče. Hra ho spouští na pozadí jako worker krátce po načtení. Prohlížeč, který to neumí, počítá zvuky po jednom mezi snímky.
+- Každý zvuk má danou hlasitost v decibelech (první číslo za názvem) a časté zvuky mají 2 až 5 variant. Telefon používá nižší vzorkování a nejvýš 2 varianty.
+- `public/audio.js` zvuky přehrává. Tabulka `MAP` určuje, který zvuk patří k události, jak se mění jeho výška, jak je důležitý a o kolik ztiší hudbu. Když hraje moc zvuků najednou, skončí ty nejméně důležité.
+- **Prostor:** zvuk se vzdáleností slábne, tlumí se a má víc dozvuku. Tabulka `SPACE` přiřazuje mapě zvuk prostředí, dozvuk a zvuk kroků. Nová mapa potřebuje řádek i tady, jinak zní jako Neonové jádro. Při málo zdraví a po smrti je zvuk přidušený.
+- **Pasti a věci v aréně** (`arenaSounds` v `client.js`): trysky, lasery, pásy, láva, vůz konvoje a volná relikvie zní nepřetržitě, dokud jsou blízko.
+- **Hudba** (`SONG`) se hraje živě ve třech stylech. Vrstvy se přidávají podle napětí zápasu (`tensionNow` v `client.js`): soupeři poblízku, málo zdraví, poslední minuta, těsné skóre, prodloužení a boss pod 35 % HP.
+- **Nastavení** je pod tlačítkem Zvuk v hubu a v menu zápasu (Esc): hlasitost celkem, efektů, prostředí a hudby, styl hudby (Ambient, Synthwave, Puls nebo vypnuto), hudba i během zápasu a noční režim. Klávesa M zvuk vypne a zapne.
+- **Kontrola:** `nastroje/zvuk.mjs` změří každý zvuk a umí je uložit jako WAV i s obrázkem spekter. `nastroje/zvukhra.mjs` nahraje a změří zvuk skutečného zápasu.
 
 Hosté můžou hrát online bez účtu, jen se jim nic neukládá. Když server neběží (třeba v náhledu jako statická stránka), jde hrát trénink proti botům ve všech režimech.
 
@@ -472,7 +481,7 @@ Jak to funguje (`stats.js`):
 
 ## Grafika
 
-Grafické jádro je v `public/gfx.js` (prosinec 2026). Všechno se počítá v kódu, hra nestahuje žádné textury ani modely.
+Grafické jádro je v `public/gfx.js` (prosinec 2026). Povrchy, efekty a město se počítají v kódu. Postavy a díly arén jsou modely z Blenderu, viz níže.
 
 - **Vykreslovací řetězec** (`Pipeline`): scéna se kreslí do HDR cíle s vyhlazováním MSAA (4 vzorky, na jemném displeji a v nízké kvalitě 2), pak vznikne záře (zmenšování a zpětné rozmazávání v 5–6 krocích) a poslední průchod spojí obraz, zář, převod jasu, kontrast, ztmavené rohy a jemný šum proti pruhům. Nahradil `EffectComposer`, `UnrealBloomPass` a `OutputPass`. Soubory těchto doplňků ve `vendor` už hra nepoužívá, zůstal jen `Pass.js`.
 - **Vzhled map** (`LOOKS`): každá mapa má druh povrchu (`hex`, `plates`, `stone`, `ice`), jeho barvu, barvu hlavního světla a barvu obzoru. Nová mapa potřebuje řádek i tady, jinak dostane vzhled Neonového jádra.
@@ -483,6 +492,17 @@ Grafické jádro je v `public/gfx.js` (prosinec 2026). Všechno se počítá v k
 - **Ozdoby nad arénou** (prstence, bouřkové mraky) se ukazují jen za menu. V zápase by zakrývaly výhled.
 - **Výkon** změřený na integrované grafice AMD Radeon při 1440 × 900 bez limitu snímků: Neonové jádro asi 80 FPS (dřív 124), v nízké kvalitě asi 97 FPS. Limit 60 FPS tedy drží.
 
+### Modely z Blenderu
+
+Hrdinové, nepřátelé, bossové a díly arén jsou od prosince 2026 modely ve složce `public/models` (vlastní soubory `.bin`, server je posílá komprimované). Zdroj je ve složce `blender` vedle projektu: modely se skládají skriptem v Pythonu, takže se dají kdykoliv upravit a vyrobit znovu. Na server se složka `blender` nenahrává.
+
+- `build.py` dělá hrdiny (`<povolání>.bin` a jednodušší `<povolání>-lite.bin` pro nízkou kvalitu), `acc.py` doplňky vzhledů (`acc.bin`), `foes.py` nepřátele a bosse (`npc.bin`, `boss-<klíč>.bin`) a `arena.py` díly map (`arena.bin`).
+- `anim.py` má kostru a pohyby: stání, běh, útok, kouzlení, zásah, omráčení, porážku a emoce. Hra je přehrává v `public/heroes.js` (třída `Player`), útok a zásah jen na horní polovině těla.
+- Barvy nejsou v modelu, dodává je hra podle vzhledu a týmu. Všechny vzhledy proto používají stejné tvary.
+- Když se model nestáhne, ukáže se jednoduchá náhradní postava a hra běží dál.
+- `render.py` dělá obrázky v Cycles: portréty hrdinů a bossů (`public/art`), náhledy map (`public/maps`) a podklad titulního obrázku (`og.png`, `og-en.png`). Rozmístění, barvy a povrchy bere z běžící hry (`node nastroje/foto.mjs <složka> dump:x`). Nápis na titulní obrázek přidá `foto.mjs` snímkem `ogb:<png>|cs` nebo `|en`.
+- Výkon v Neonovém jádru na integrované grafice AMD Radeon: 86 FPS, 117 vykreslení a 228 tisíc trojúhelníků na snímek.
+
 ## Struktura
 
 - `server.js` — HTTP server, API účtů, místnosti, smyčka 30 Hz, posílání snapshotů, odměny po zápase
@@ -492,12 +512,15 @@ Grafické jádro je v `public/gfx.js` (prosinec 2026). Všechno se počítá v k
 - `public/sim.js` — simulace hry. Používá ji server i klient pro trénink bez serveru.
 - `public/gfx.js` — grafické jádro: vykreslovací řetězec, povrchy, materiály, tvary efektů, město a obloha
 - `public/models.js` — 3D modely postav, NPC, bossů a prostředí map
+- `public/heroes.js` — načítání modelů z Blenderu a pohyby postav
+- `public/models/`, `public/art/`, `public/maps/` — modely, portréty hrdinů a bossů, náhledy map
 - `public/client.js` — vykreslování, efekty, interpolace, predikce pohybu, lobby
 - `public/hub.js` — přihlášení a hub: postava, inventář, dovednosti, tržiště, obchod, přátelé, klan, žebříček
 - `public/social.js` — chat, pozvánky a stav přátel přes vlastní WebSocket spojení hubu
 - `public/sw.js`, `public/manifest.webmanifest`, `public/icon-*.png` — instalovatelná aplikace: service worker, manifest a ikony
 - `public/settings.js` — nastavení hráče (klávesy, grafika, rozhraní) a jeho obrazovka
-- `public/audio.js` — syntetizované zvukové efekty, generovaná hudba a nastavení hlasitosti
+- `public/audio.js` — přehrávání zvuků, mixáž, hudba a nastavení hlasitosti
+- `public/sounds.js` — návrh a výpočet všech zvuků a hudebních nástrojů
 - `public/i18n.js`, `public/lang-en.js` — volba jazyka a překlad stránky do angličtiny (slovník český text → anglický)
 
 ## Síťový model a bezpečnost

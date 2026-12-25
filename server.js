@@ -16,7 +16,7 @@ import {createStats} from './stats.js';
 
 const PORT=Number(process.env.PORT)||8080;
 const PUB=path.join(path.dirname(fileURLToPath(import.meta.url)),'public');
-const TYPES={'.woff2':'font/woff2','.woff':'font/woff','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.json':'application/json','.webp':'image/webp','.webmanifest':'application/manifest+json; charset=utf-8'};
+const TYPES={'.woff2':'font/woff2','.woff':'font/woff','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.json':'application/json','.webp':'image/webp','.bin':'application/octet-stream','.webmanifest':'application/manifest+json; charset=utf-8'};
 // Three.js and the two fonts come from npm (exact versions in package.json) and are served from here, so the game
 // loads nothing from other servers: no CDN can be down or blocked, and no player's address goes to a third party.
 // The version is in the address (/vendor/three@0.160.0/…), so browsers may keep these files for a year.
@@ -146,7 +146,7 @@ const RANKED_WAIT=12000; // a ranked room with an opponent starts this long afte
 // memory until the file changes. The ETag lets a returning player's browser keep its copy: Cache-Control no-cache
 // still asks every time, so a new deploy reaches everyone at once, but the answer is an empty 304 when nothing changed.
 const brotli=promisify(zlib.brotliCompress),gzip=promisify(zlib.gzip);
-const ASSETS=new Map(),PACK=/^text\/|^application\/(json|manifest)|svg/;
+const ASSETS=new Map(),PACK=/^text\/|^application\/(json|manifest|octet-stream)|svg/;
 function asset(key,mtime,type,make){
   const hit=ASSETS.get(key);if(hit&&hit.mtime===mtime)return hit.p;
   const p=(async()=>{let raw=await make();if(typeof raw==='string')raw=Buffer.from(raw);
