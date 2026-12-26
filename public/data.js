@@ -93,6 +93,10 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zk',title:'Opravený konec zápasu',items:[
+    'Hra se už na konci druhého a dalšího zápasu nezasekne. Výsledky se ukážou vždy.',
+    'Okno s výsledky má pevnou velikost a nezvětšuje se. Posouvá se jen jeho obsah a tlačítka Hrát znovu a Zpět do hubu jsou pořád vidět.',
+    'Na počítači i na telefonu naležato je vedle stupňů vítězů rovnou rozbor zápasu.']},
   {id:'2026-12zj',title:'Reaktorové články',items:[
     'Na všech mapách stojí čtyři reaktorové články. Pár zásahů a článek vybuchne: soupeře kolem zraní a odhodí, tobě ani tvému týmu neublíží.',
     'Ohnivé články soupeře zapálí, ledové zpomalí a elektrické omráčí. Na místě výbuchu zůstane na 4 sekundy pole, které zraňuje soupeře. Nový článek naroste za 20 sekund.',

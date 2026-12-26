@@ -2586,4 +2586,8 @@ export default {"Neonová aréna 3 proti 3, kooperace proti bossům, hodnocená 
 "Relikvie · {} m":"Relic · {} m",
 "Vůz · {} m":"Cart · {} m",
 "Vaše relikvie · {} m":"Your relic · {} m",
-"Jejich relikvie · {} m":"Their relic · {} m"};
+"Jejich relikvie · {} m":"Their relic · {} m",
+"Opravený konec zápasu":"Match ending fixed",
+"Hra se už na konci druhého a dalšího zápasu nezasekne. Výsledky se ukážou vždy.":"The game no longer freezes at the end of the second and later matches. The results always appear.",
+"Okno s výsledky má pevnou velikost a nezvětšuje se. Posouvá se jen jeho obsah a tlačítka Hrát znovu a Zpět do hubu jsou pořád vidět.":"The results window has a fixed size and no longer grows. Only its content scrolls, and the Play again and Back to hub buttons always stay in sight.",
+"Na počítači i na telefonu naležato je vedle stupňů vítězů rovnou rozbor zápasu.":"On a computer and on a phone held sideways, the match breakdown is right next to the podium."};

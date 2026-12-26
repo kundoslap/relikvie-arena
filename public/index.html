@@ -104,6 +104,9 @@ button:disabled{opacity:.45;cursor:default}
 @keyframes feedIn{from{transform:translateX(20px);opacity:0}}
 #banner{position:fixed;top:30%;left:0;right:0;text-align:center;pointer-events:none;font-family:var(--display);opacity:0;transition:opacity .3s;padding:0 var(--gr) 0 var(--gl)}
 #banner.on{opacity:1}
+.arr{position:absolute;left:0;top:0;display:grid;justify-items:center;gap:5px;pointer-events:none;font:700 12px var(--body);text-shadow:0 1px 4px #000,0 0 8px #000;white-space:nowrap}
+.arr i{width:30px;height:30px;display:grid;place-items:center;filter:drop-shadow(0 0 7px currentColor)}
+.arr i:before{content:"";width:20px;height:22px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%,28% 50%)}
 #banner b{display:block;font-size:clamp(26px,min(7vw,10vh),64px);font-weight:800;letter-spacing:.02em;text-transform:uppercase;text-shadow:0 0 34px currentColor,0 3px 0 rgba(0,0,0,.35)}
 #banner small{display:block;font-family:var(--body);font-size:14px;color:var(--ink);letter-spacing:.1em;text-shadow:0 1px 4px #000}
 .bottom{position:fixed;left:50%;bottom:var(--gb);transform:translateX(-50%);display:flex;gap:14px;align-items:flex-end}
@@ -354,6 +357,8 @@ h2.sec{margin:0;font-family:var(--display);font-size:30px;font-weight:800;letter
 /* map previews (public/maps/<key>.jpg, a top-down shot of each arena) */
 .chip.mapc{flex:1 1 190px;max-width:280px;padding:7px 7px 11px;border-radius:18px;overflow:hidden}.chip.mapc b{display:block;font-weight:600;font-size:14.5px;margin:0 6px}.chip.mapc small{margin:2px 6px 0;line-height:1.4}
 .mapc img,.vote button img,.mappv img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;background:#05070e;transition:transform .3s}
+/* a button centres its content, so pictures would sit lower on cards with a shorter text: start from the top */
+.chip.mapc,.chip.bossc{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}.mapc img,.bossc img{flex:none}.vote button{align-content:start}
 .mapc img{margin-bottom:9px}.mapc:hover img{transform:scale(1.025)}
 .vote button img{margin-bottom:4px}
 .mappv{display:flex;gap:12px;align-items:center}.mappv img{width:220px;max-width:46%;flex:none;border:1px solid var(--line)}.mappv .help{margin:0}
@@ -447,7 +452,24 @@ h2.sec{margin:0;font-family:var(--display);font-size:30px;font-weight:800;letter
 .rew{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--rad-s);background:var(--tile)}
 .rew .big{display:flex;gap:22px;flex-wrap:wrap;font-family:var(--display);font-size:24px;font-weight:800}
 .rew .big span{color:var(--gold)}
-#podium canvas{display:block;width:100%;aspect-ratio:2.5/1;border:1px solid var(--line);border-radius:var(--rad-s);background:radial-gradient(ellipse at 50% 78%,rgba(120,146,255,.32),rgba(18,23,46,.5) 62%)}
+/* the results of a match: the card keeps one size whatever is in it, only its middle scrolls and the buttons stay in sight */
+#end{overflow:hidden}
+#end .center{height:100%;min-height:0;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+#end .card{width:min(1120px,100%);height:min(800px,100%);grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:16px;padding:24px 28px}
+.endh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+.endb{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start;align-content:start;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding-right:12px;margin-right:-12px}
+.endb>div{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
+.endb .sgraph,.endb .deb{margin:0}.endb .deb{grid-template-columns:minmax(0,1fr)}
+.endb table.st{width:100%}.endb table.st td{white-space:nowrap}
+.endf{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}#endRewards:empty,#endNote:empty{display:none}
+@media (max-width:900px){.endb{grid-template-columns:minmax(0,1fr)}.endb .deb{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width:640px){.endb .deb{grid-template-columns:minmax(0,1fr)}#end .card{padding:18px 16px}#end .card h2{font-size:40px}
+  .endf .btns{display:grid;grid-template-columns:1fr 1fr;width:100%}.endf #againBtn{grid-column:1/-1}.endf .go,.endf .ghost{padding:10px 12px;font-size:16px}}
+@media (max-height:560px){#end .card{gap:9px;padding:12px 18px}#end .card h2{font-size:28px}.endf .go,.endf .ghost{padding:8px 16px;font-size:15px}}
+@media (max-height:560px) and (min-width:641px){.endb{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.endb .deb{grid-template-columns:minmax(0,1fr)}}
+/* the canvas lies over a frame with a fixed shape: its own pixel size must never push the card wider */
+#podium figure{position:relative;margin:0;aspect-ratio:2.5/1;overflow:hidden;border:1px solid var(--line);border-radius:var(--rad-s);background:radial-gradient(ellipse at 50% 78%,rgba(120,146,255,.32),rgba(18,23,46,.5) 62%)}
+#podium canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .35s}#podium.on canvas{opacity:1}
 #podium div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 12.8% 0;text-align:center}
 #podium span{display:grid;align-content:start;justify-items:center;gap:3px;min-width:0}
 #podium b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -777,14 +799,12 @@ body.trailer>*:not(#stage):not(#trailerTip){display:none!important}
 
 <div id="end" class="overlay" hidden>
   <div class="center"><div class="card">
-    <div class="brand" id="endSub"></div>
-    <h2 id="endTitle"></h2>
-    <div id="podium" hidden><canvas aria-hidden="true"></canvas><div></div></div>
-    <div id="endRewards"></div>
-    <div id="endDebrief"></div>
-    <div class="tbl" id="endTable"></div>
-    <p class="help" id="endNote"></p>
-    <div class="btns"><button class="go" id="againBtn" type="button">Hrát znovu</button><button class="go alt" id="shareBtn" type="button">Sdílet výsledek</button><button class="ghost" id="menuBtn" type="button">Zpět do hubu</button></div>
+    <div class="endh"><h2 id="endTitle"></h2><div class="brand" id="endSub"></div></div>
+    <div class="endb">
+      <div><div id="podium" hidden><figure></figure><div></div></div><div id="endRewards"></div><div class="tbl" id="endTable"></div></div>
+      <div id="endDebrief"></div>
+    </div>
+    <div class="endf"><div class="btns"><button class="go" id="againBtn" type="button">Hrát znovu</button><button class="go alt" id="shareBtn" type="button">Sdílet výsledek</button><button class="ghost" id="menuBtn" type="button">Zpět do hubu</button></div><p class="help" id="endNote"></p></div>
   </div></div>
 </div>
 <div id="settings" class="overlay" hidden>

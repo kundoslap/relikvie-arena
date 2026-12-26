@@ -986,7 +986,7 @@ $('#copyBtn').onclick=async()=>{const url=location.origin+location.pathname+'?ro
   setTimeout(()=>$('#copyBtn').textContent='Kopírovat pozvánku',2500)};
 
 // ---------- screens ----------
-function showOnly(id){for(const k of ['auth','hub','lobby','hud','end','pause'])$('#'+k).hidden=k!==id;$('#board').hidden=true;if(id!=='hub')setPreview(null);if(id!=='end')setPodium(null);Social.screen(id);
+function showOnly(id){for(const k of ['auth','hub','lobby','hud','end','pause'])$('#'+k).hidden=k!==id;$('#board').hidden=true;if(id!=='hub')setPreview(null);if(id!=='end')setPodium(null);if(id==='hud')podWarm();Social.screen(id);
   // an upright phone: suggest turning it, the first three matches only
   if(id==='hud'&&isTouch&&innerWidth<innerHeight){const n=store.get('portraitHint',0);if(n<3){store.set('portraitHint',n+1);setTimeout(()=>banner('Otoč telefon na šířku','Uvidíš dál do stran',2.6,'var(--cyan)',0),1500)}}}
 // ---------- spectating ----------
@@ -1066,7 +1066,7 @@ function podium(m,w,pve,endless,myTeam){
   const all=[...(m.stats||[])].sort((a,b)=>score(b)-score(a)),best=m.mvp||all[0]?.i,L=all.filter(u=>team==null||u.t===team).slice(0,3).map(u=>({...u,sk:G.roster.get(u.i)?.sk}));
   box.hidden=!L.length;if(!L.length)return setPodium(null);
   box.querySelector('div').innerHTML=[1,0,2].map(i=>L[i]?`<span class="t${L[i].t}">${L[i].i===best?'<i>MVP</i>':''}<b translate="no">${esc(L[i].n)}</b></span>`:'<span></span>').join('');
-  setPodium(box.querySelector('canvas'),L,won?'win':pve?'lose':null);
+  setPodium(L,won?'win':pve?'lose':null);
 }
 function showEnd(m){
   G.ended=true;mouseDown=false;touchAtk=false;
@@ -1080,12 +1080,12 @@ function showEnd(m){
   if(endless?m.wave>=S.ENDLESS_WIN:w===myTeam)buzz([40,40,40,40,120]);
   $('#endTable').innerHTML=boardHTML(m.stats);
   $('#endDebrief').innerHTML=scoreGraphHTML(m)+debriefHTML(m,pve);
-  podium(m,w,pve,endless,myTeam);
   const room=G.mode==='on'&&!G.solo;
   $('#endNote').textContent=room?'Za chvíli se všichni vrátíte do místnosti.':'';
   $('#againBtn').hidden=room;$('#menuBtn').textContent=room?'Opustit místnost':'Zpět do hubu';
   G.endMsg=m;$('#shareBtn').hidden=!m.stats?.some(u=>u.i===G.you);
-  showOnly('end');
+  showOnly('end');$('#end .endb').scrollTop=0;
+  podium(m,w,pve,endless,myTeam);
 }
 // the share card: your own row of the table, the result and the subtitle as the end screen shows them (already in the player's language)
 $('#shareBtn').onclick=async()=>{
@@ -1390,24 +1390,48 @@ function setPreview(cv,k,sk){
   PV={cv,k,sk,r,sc,cam,m,env};
 }
 // ---------- the podium on the end screen: up to three heroes of the winning team, the best one in the middle ----------
-let POD=null;
-function setPodium(cv,list,emote){
-  if(POD){POD.env.dispose();POD.r.dispose();POD.r.forceContextLoss?.();POD=null}
-  if(!cv||!list.length)return;
-  const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,2));r.toneMapping=THREE.ACESFilmicToneMapping;
-  const env=mapEnv(r,LOOKS.core,MAPS.core.theme),sc=new THREE.Scene();sc.environment=env;sc.add(new THREE.HemisphereLight(0xbfd3ff,0x202030,1.6));
+// It draws into one canvas with one WebGL context that stays for the whole visit: a context that was thrown away cannot be started
+// again on the same canvas, and a new one after every match would freeze the game. The figures are prepared while the results are
+// already on screen, the shaders compile in the background, and the podium then fades in. When it fails, the results do without it.
+const POD={run:0,on:false,r:null,men:null,w:0},nextFrame=()=>new Promise(r=>requestAnimationFrame(r));
+function podStage(){
+  if(POD.r&&!POD.r.getContext().isContextLost())return;
+  POD.r?.dispose();POD.men=null;POD.w=0;const cv=document.createElement('canvas');cv.setAttribute('aria-hidden','true');
+  const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,2));r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.4;
+  const sc=new THREE.Scene();sc.environment=mapEnv(r,LOOKS.core,MAPS.core.theme);sc.add(new THREE.HemisphereLight(0xbfd3ff,0x202030,1.6));
   for(const [c,k,x,y,z] of [[0xffffff,2.2,3,5,4],[0x8fb4ff,1.4,-4,2,-3]]){const l=new THREE.DirectionalLight(c,k);l.position.set(x,y,z);sc.add(l)}
-  const cam=new THREE.PerspectiveCamera(21,2.5,.1,60);cam.position.set(0,2.4,10.2);cam.lookAt(0,1.3,0);r.toneMappingExposure=1.4;cam.updateMatrixWorld();
-  const base=new THREE.MeshStandardMaterial({color:0x161d33,metalness:.7,roughness:.35});
-  const men=list.map((u,i)=>{const x=[0,-2.35,2.35][i],y=i?0:.34,m=buildHero(u.k,u.t,u.sk);m.ring.visible=m.meRing.visible=m.bubble.visible=m.halo.visible=m.stun.visible=false;m.root.position.set(x,y,i?-.35:.2);m.root.rotation.y=-x*.09;sc.add(m.root);
-    const h=y+.14,p=new THREE.Mesh(new THREE.CylinderGeometry(.92,1,h,6),base);p.position.set(x,y-h/2,m.root.position.z);sc.add(p);
-    const e=new THREE.Mesh(new THREE.TorusGeometry(.95,.022,6,6),new THREE.MeshBasicMaterial({color:HDR(TEAM_COL[u.t]??0xffc66d,1.7)}));e.rotation.set(Math.PI/2,0,Math.PI/6*1);e.position.set(x,y-.02,m.root.position.z);sc.add(e);return m});
-  POD={cv,r,sc,cam,env,men,emote,w:0};
+  const cam=new THREE.PerspectiveCamera(21,2.5,.1,60);cam.position.set(0,2.4,10.2);cam.lookAt(0,1.3,0);cam.updateMatrixWorld();
+  Object.assign(POD,{r,cv,sc,cam});$('#podium figure').replaceChildren(cv);
+}
+// Everything slow (the context, its light and the shaders of the heroes) is made during the countdown of the first match, where a short
+// hitch does not matter. The three figures cover all the materials there are: a cape, a drone and plain armour.
+let podWarmed=false;
+function podWarm(){if(podWarmed)return;podWarmed=true;setTimeout(()=>setPodium([{k:'cryo',t:0},{k:'technician',t:0},{k:'striker',t:0}],null,true),400)}
+function podFree(men){if(men)men.g.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();o.skeleton?.dispose();if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose()})}
+async function setPodium(list,emote,warm){
+  const box=$('#podium');POD.on=false;box.classList.remove('on');if(!list?.length&&POD.warming)return;const run=++POD.run;POD.warming=!!warm;if(!list?.length||warm&&POD.men)return;
+  const men={g:new THREE.Group(),L:[],emote};
+  try{
+    await nextFrame();await nextFrame();if(run!==POD.run)return;
+    podStage();await nextFrame();
+    const base=new THREE.MeshStandardMaterial({color:0x161d33,metalness:.7,roughness:.35});
+    for(const [i,u] of list.entries()){
+      const x=[0,-2.35,2.35][i],y=i?0:.34,m=buildHero(u.k,u.t,u.sk);m.ring.visible=m.meRing.visible=m.bubble.visible=m.halo.visible=m.stun.visible=false;m.root.position.set(x,y,i?-.35:.2);m.root.rotation.y=-x*.09;men.g.add(m.root);
+      const h=y+.14,p=new THREE.Mesh(new THREE.CylinderGeometry(.92,1,h,6),base);p.position.set(x,y-h/2,m.root.position.z);men.g.add(p);
+      const e=new THREE.Mesh(new THREE.TorusGeometry(.95,.022,6,6),new THREE.MeshBasicMaterial({color:HDR(TEAM_COL[u.t]??0xffc66d,1.7)}));e.rotation.set(Math.PI/2,0,Math.PI/6);e.position.set(x,y-.02,m.root.position.z);men.g.add(e);men.L.push(m);
+      await m.ready;await nextFrame();if(run!==POD.run)return podFree(men)}
+    // Firefox cannot tell when a shader is ready, so there the first picture simply waits for it
+    if(POD.r.extensions.has('KHR_parallel_shader_compile'))await POD.r.compileAsync(men.g,POD.cam,POD.sc);else{POD.r.compile(men.g,POD.cam,POD.sc);await nextFrame()}
+    if(run!==POD.run)return podFree(men);
+    // the figures of the last match go only now, so that the shaders they share with the new ones stay compiled
+    if(POD.men)POD.sc.remove(POD.men.g);POD.sc.add(men.g);podFree(POD.men);POD.men=men;if(warm){POD.r.render(POD.sc,POD.cam);return}
+    POD.on=true;drawPodium(.01,0);box.classList.add('on');
+  }catch(e){console.warn('Stupně vítězů se nepovedly:',e)}finally{if(run===POD.run)POD.warming=false}
 }
 function drawPodium(dt,t){
-  if(!POD)return;const w=POD.cv.clientWidth,h=POD.cv.clientHeight;if(!w||!h)return;
+  if(!POD.on||POD.r.getContext().isContextLost())return;const f=POD.cv.parentElement,w=f.clientWidth,h=f.clientHeight;if(!w||!h)return;
   if(POD.w!==w*1e4+h){POD.w=w*1e4+h;POD.r.setSize(w,h,false);POD.cam.aspect=w/h;POD.cam.updateProjectionMatrix()}
-  POD.men.forEach((m,i)=>{if(m.hero){m.hero.emote=POD.emote;m.hero.update(dt)}if(m.drone)m.drone.position.set(Math.sin(t*1.2)*.75,2.15+Math.sin(t*2.4)*.06,-.5+Math.cos(t*1.2)*.2)});POD.r.render(POD.sc,POD.cam);
+  POD.men.L.forEach(m=>{if(m.hero){m.hero.emote=POD.men.emote;m.hero.update(dt)}if(m.drone)m.drone.position.set(Math.sin(t*1.2)*.75,2.15+Math.sin(t*2.4)*.06,-.5+Math.cos(t*1.2)*.2)});POD.r.render(POD.sc,POD.cam);
 }
 function drawPreview(dt,t){drawPodium(dt,t);if(!PV)return;if(!PV.cv.isConnected){setPreview(null);return}
   const w=PV.cv.clientWidth;if(w&&PV.cv.width!==Math.round(w*Math.min(devicePixelRatio,2)))PV.r.setSize(w,w,false);
@@ -1472,8 +1496,8 @@ document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse')return;co
 const camPos=new V3(),clock=new THREE.Clock();let menuAngle=0,fpsN=0,fpsT=0,lastDraw=0;
 // frames per second at most: the setting in a match (0 = every display frame), 30 for the live menu background,
 // one a second when that background is switched off (its demo match then stands still)
-const MENU_FPS=30;
-function frameCap(){if(G.mode!=='menu'||G.trailer)return Cfg.get('fpsCap');return Cfg.get('menuBg')?Math.min(MENU_FPS,Cfg.get('fpsCap')||MENU_FPS):1}
+const MENU_FPS=30; // also behind the results of a match, where nothing moves any more
+function frameCap(){if(G.ended&&G.mode!=='menu')return Math.min(MENU_FPS,Cfg.get('fpsCap')||MENU_FPS);if(G.mode!=='menu'||G.trailer)return Cfg.get('fpsCap');return Cfg.get('menuBg')?Math.min(MENU_FPS,Cfg.get('fpsCap')||MENU_FPS):1}
 function frame(now=performance.now()){
   requestAnimationFrame(frame);
   const cap=frameCap();if(cap&&now-lastDraw<1000/cap-2)return;lastDraw=now;G.drawn=(G.drawn||0)+1;
