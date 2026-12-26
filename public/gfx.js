@@ -59,7 +59,7 @@ export const LOOKS={
   citadel:{style:'hex',base:0x406a7e,key:0xe0fcff,hz:0x2cb0b0}};
 
 // the colour of a map tints its materials only partly; the rest stays neutral metal, so heroes and effects keep their colours
-for(const L of Object.values(LOOKS)){const c=new THREE.Color(L.base),y=c.r*.2126+c.g*.7152+c.b*.0722;L.base=c.lerp(new THREE.Color(y*1.02,y,y*1.08),.42).getHex()}
+for(const L of Object.values(LOOKS)){const c=new THREE.Color(L.base),y=c.r*.2126+c.g*.7152+c.b*.0722;L.base=c.lerp(new THREE.Color(y*1.02,y,y*1.08),L.base===0x357a6c||L.base===0x4c7258?.64:.45).getHex()}
 
 // ---------- procedural textures ----------
 const rng=seed=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
@@ -123,6 +123,59 @@ export function surface(style,hiQ){
 let spot=null;
 export function spotTex(){if(spot)return spot;const [c,g]=canvas(128),r=g.createRadialGradient(64,64,0,64,64,64);for(const [o,a] of [[0,1],[.45,.82],[.7,.4],[.88,.1],[1,0]])r.addColorStop(o,`rgba(255,255,255,${a})`);g.fillStyle=r;g.fillRect(0,0,128,128);spot=new THREE.CanvasTexture(c);spot.userData={shared:true};return spot}
 
+// ---------- moving lights ----------
+// Shots, blasts and relics light up the floor, the pillars and the heroes around them. Real lights would make three.js
+// rebuild every shader whenever their number changes, so these are a short list the client fills each frame, brightest first.
+let lightN=12;
+export const fxLights={p:{value:[]},c:{value:[]}};
+export function setupLights(hiQ){lightN=hiQ?12:5;fxLights.p.value=Array.from({length:lightN},()=>new THREE.Vector4());fxLights.c.value=Array.from({length:lightN},()=>new THREE.Vector3());return lightN}
+setupLights(true);
+const litUse=s=>{s.uniforms.uLp=fxLights.p;s.uniforms.uLc=fxLights.c};
+const LIT=()=>`uniform vec4 uLp[${lightN}];uniform vec3 uLc[${lightN}];
+  vec3 fxLit(vec3 P,vec3 N,vec3 V,vec3 alb,float ro){vec3 o=vec3(0.);float sh=mix(140.,10.,clamp(ro,0.,1.)),sk=mix(.9,.08,clamp(ro,0.,1.));
+    for(int i=0;i<${lightN};i++){float R=uLp[i].w;if(R<=0.)break;vec3 d=uLp[i].xyz-P;float r2=dot(d,d),a=max(0.,1.-r2/(R*R));if(a<=0.)continue;a*=a;vec3 l=d*inversesqrt(max(r2,.0001));
+      o+=uLc[i]*a*(alb*max(0.,dot(N,l))+sk*pow(max(0.,dot(N,normalize(l+V))),sh));}
+    return o;}\n`;
+const LIT_ADD=`{vec3 wP=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;outgoingLight+=fxLit(wP,inverseTransformDirection(normal,viewMatrix),inverseTransformDirection(normalize(vViewPosition),viewMatrix),diffuseColor.rgb,roughnessFactor);}\n`;
+
+// What is painted on the floor of a map: polished roads between the bases, the middle and the outer ring (green), worn
+// paint along them (red), and as a second picture the light that the pillars, gates and pits throw on the ground.
+export function floorPaint(map,E,hiQ,cols,accent){
+  const N=hiQ?2048:1024,[cp,P]=canvas(N),[cg,G]=canvas(512),k=N/(2*E),R=map.r,at=(x,z)=>[(x+E)*k,(z+E)*k];
+  P.fillStyle='#000';P.fillRect(0,0,N,N);P.globalCompositeOperation='lighter';
+  const C=N/2,arc=(r,w,s,a=0,b=Math.PI*2)=>{P.beginPath();P.arc(C,C,r*k,a,b);P.strokeStyle=s;P.lineWidth=w*k;P.stroke()},bar=(x,z,w,h,s)=>{P.fillStyle=s;const[a,b]=at(x,z);P.fillRect(a,b,w*k,h*k)},Rd='rgb(255,0,0)',Dm='rgb(130,0,0)';
+  if(!map.field){
+    // roads: drawn as one shape so the crossings do not add up
+    P.globalCompositeOperation='source-over';const Gr='rgb(0,255,0)',bx=Math.abs(map.bases[0].x);
+    arc(9.4,3.6,Gr);arc(R-4.6,3,Gr);bar(-bx,-2,bx-9.4,4,Gr);bar(9.4,-2,bx-9.4,4,Gr);
+    // three plans: a cross, diagonals, or both narrow; a road is a strip from the middle ring to the outer one
+    const plan=map.pillars.length%3,ways=plan===0?[2,6]:plan===1?[1,3,5,7]:[1,2,3,5,6,7],ww=plan===2?1.1:1.6,way=(i,f)=>{P.save();P.translate(C,C);P.rotate(i*Math.PI/4);f((x,y,w,h,s)=>{P.fillStyle=s;P.fillRect(x*k,y*k,w*k,h*k)});P.restore()};
+    for(const i of ways)way(i,b=>b(9.4,-ww,R-14,2*ww,Gr));
+    P.globalCompositeOperation='lighter';
+    for(const s of [-1,1]){for(const e of [-1,1]){bar(s<0?-bx+4.3:11.4,e*1.8-.05,bx-15.7,.1,Rd);}
+      // chevrons lead from the base to the middle
+      for(let i=0;i<4;i++){const x=s*(bx-6.2-i*1.5);P.beginPath();[[0,-1],[-.75,0],[0,1],[-.34,1],[-1.09,0],[-.34,-1]].forEach(([a,b],j)=>{const[u,v]=at(x+s*a,b);j?P.lineTo(u,v):P.moveTo(u,v)});P.closePath();P.fillStyle=`rgb(${230-i*45},0,0)`;P.fill()}}
+    for(let i=0;i<8;i++){const a=i/8*Math.PI*2;arc(11.45,.12,Rd,a+.13,a+.655);arc(7.35,.08,Dm,a+.2,a+.585)}
+    for(const i of ways)way(i,b=>{for(const e of [-1,1])b(11.4,e*(ww-.2)-.05,R-17.7,.1,Dm)});
+    arc(R-6.3,.09,Dm);
+    // the edge: hazard stripes in four sectors, small ticks all around
+    for(let i=0;i<120;i++){const a=i/120*Math.PI*2;arc(R-1.35,i%5?.35:.8,Dm,a,a+.006)}
+    for(let q=0;q<4;q++)for(let i=0;i<14;i++){const a=q*Math.PI/2+Math.PI/4-.21+i*.03;P.beginPath();for(const[r,d]of[[R-2.9,0],[R-2.9,.015],[R-2,.03],[R-2,.015]])P.lineTo(C+Math.cos(a+d)*r*k,C+Math.sin(a+d)*r*k);P.closePath();P.fillStyle=Rd;P.fill()}}
+  else{ // a pitch: wide polished stripes across, a painted frame, corner arcs
+    const {hx,hz}=map.field,n=11,w=2*hx/n;for(let i=0;i<n;i+=2)bar(-hx+i*w,-hz,w,2*hz,'rgb(0,150,0)');
+    for(const s of [-1,1]){bar(-hx+.6,s*(hz-.7)-.06,2*hx-1.2,.12,Rd);for(let i=-9;i<=9;i++)bar(i*hx/10-.25,s*(hz-1.4)-.2,.5,.4,Dm);
+      for(const e of [-1,1]){const[u,v]=at(s*(hx-.6),e*(hz-.7));P.beginPath();P.arc(u,v,2.6*k,s>0?(e>0?Math.PI:Math.PI/2):(e>0?-Math.PI/2:0),s>0?(e>0?1.5*Math.PI:Math.PI):(e>0?0:Math.PI/2));P.strokeStyle=Rd;P.lineWidth=.12*k;P.stroke()}}}
+  // light on the ground
+  const g=512/(2*E);G.fillStyle='#000';G.fillRect(0,0,512,512);G.globalCompositeOperation='lighter';
+  const pool=(x,z,r,c,o)=>{const u=(x+E)*g,v=(z+E)*g,q=r*g,h=new THREE.Color(c).getStyle(),m=/rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(h)||[0,255,255,255],f=G.createRadialGradient(u,v,0,u,v,q);for(const[t,a]of[[0,1],[.42,.85],[.6,.42],[.8,.12],[1,0]])f.addColorStop(t,`rgba(${m[1]},${m[2]},${m[3]},${a*o})`);G.fillStyle=f;G.fillRect(u-q,v-q,2*q,2*q)};
+  if(!map.walls)for(const[x,z,r,wall]of map.pillars)if(!wall)pool(x,z,r*2.7,x<-1?cols[0]:x>1?cols[1]:accent,.8);
+  for(const h of map.hazards||[])pool(h.x,h.z,h.r*2.3,0xff6a1a,1);
+  for(const[i,pr]of(map.portals||[]).entries())for(const p of pr)pool(p.x,p.z,4.2,i%2?0xff7de9:0x7df9ff,.8);
+  for(const p of map.pads||[])pool(p.x,p.z,p.r*2.6,0x5dffd8,.7);
+  const tex=(c,s)=>{const t=new THREE.CanvasTexture(c);t.anisotropy=hiQ?8:2;if(s)t.colorSpace=THREE.SRGBColorSpace;return t};
+  return{paint:tex(cp),glow:tex(cg,true)};
+}
+
 // The floor: tiles of the map's surface, large-scale variation so the repeat is not visible, a tint towards each base,
 // running light in the joints, and the painted rings (edge, middle, bases) drawn in the same material.
 const NOISE=`float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -131,9 +184,9 @@ const WPOS=(s,v='vWp')=>{s.vertexShader=`varying vec3 ${v};\n`+s.vertexShader.re
 export function floorMaterial(L,T,map,hiQ,u){
   const S=surface(L.style,hiQ),ice=L.style==='ice',m=new THREE.MeshStandardMaterial({color:L.base,map:S.map,normalMap:hiQ?S.normalMap:null,roughnessMap:S.pack,roughness:ice?1.3:1.45,metalness:.05,envMapIntensity:ice?.8:.6,normalScale:new THREE.Vector2(.9,.9)});
   const col=a=>new THREE.Vector3(...a);
-  Object.assign(u,{uT:{value:0},uR:{value:map.r},uF:{value:map.field?1:0},cA:{value:col(T.gridA)},cB:{value:col(T.gridB)},acc:{value:new THREE.Color(T.accent)},b0:{value:new THREE.Vector2(map.bases[0].x,map.bases[0].z)},b1:{value:new THREE.Vector2(map.bases[1].x,map.bases[1].z)},t0:{value:new THREE.Color()},t1:{value:new THREE.Color()}});
-  m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);WPOS(s);
-    s.fragmentShader=`varying vec3 vWp;uniform float uT,uR,uF;uniform vec3 cA,cB,acc,t0,t1;uniform vec2 b0,b1;${NOISE}
+  Object.assign(u,{uT:{value:0},uR:{value:map.r},uF:{value:map.field?1:0},cA:{value:col(T.gridA)},cB:{value:col(T.gridB)},acc:{value:new THREE.Color(T.accent)},b0:{value:new THREE.Vector2(map.bases[0].x,map.bases[0].z)},b1:{value:new THREE.Vector2(map.bases[1].x,map.bases[1].z)},t0:{value:new THREE.Color()},t1:{value:new THREE.Color()},uE:{value:1},uPaint:{value:null},uGlow:{value:null}});
+  m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);litUse(s);WPOS(s);
+    s.fragmentShader=`varying vec3 vWp;${LIT()}uniform sampler2D uPaint,uGlow;uniform float uE,uT,uR,uF;uniform vec3 cA,cB,acc,t0,t1;uniform vec2 b0,b1;${NOISE}
       float band(float d,float w){float a=fwidth(d);return 1.-smoothstep(w-a,w+a,abs(d));}
       vec3 pad(vec2 p,vec2 b,vec3 c){float d=length(p-b),f=smoothstep(4.05,3.95,d);vec2 q=p-b;float a=atan(q.y,q.x),seg=step(.12,fract(a/6.2832*12.+uT*.03));
         return c*(f*(.05+.3*pow(d/4.,5.))+band(d-4.,.07)*1.5+band(d-3.45,.05)*.5*seg+exp(-max(0.,d-4.)*.9)*step(4.,d)*.14);}
@@ -141,19 +194,24 @@ export function floorMaterial(L,T,map,hiQ,u){
       .replace('#include <map_fragment>',`#include <map_fragment>
         float big=vn(vWp.xz*.075)*.6+vn(vWp.xz*.21+7.)*.4,rr=length(vWp.xz),sd=smoothstep(-24.,24.,vWp.x);
         diffuseColor.rgb*=mix(.62,1.24,big)*mix(1.,.6,smoothstep(uR*.55,uR,rr)*(1.-uF));
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*(mix(cA,cB,sd)*.9+.35),.12);`)
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*(mix(cA,cB,sd)*.9+.35),.12);
+        vec2 fuv=vec2(.5+vWp.x/(2.*uE),.5-vWp.z/(2.*uE));vec3 pt=texture2D(uPaint,fuv).rgb;float road=pt.g,paint=pt.r*smoothstep(.18,.55,vn(vWp.xz*2.3)*.55+vn(vWp.xz*7.)*.45);
+        diffuseColor.rgb*=mix(1.12,.5,road);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.62),mix(cA,cB,sd),.35),paint*.42);`)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*mix(1.,'+(ice?'.95':'.62')+',road)+paint*.2,.05,1.);')
+      .replace('#include <opaque_fragment>',LIT_ADD+'#include <opaque_fragment>')
       .replace('#include <emissivemap_fragment>',`float em=texture2D(roughnessMap,vRoughnessMapUv).r;vec3 side=mix(cA,cB,sd);
         float wave=.35+.65*pow(.5+.5*sin(rr*.42-uT*1.5+big*3.),3.);
         totalEmissiveRadiance+=side*em*em*wave*.95;
         totalEmissiveRadiance+=side*(1.-uF)*(band(rr-uR+.45,.09)*1.5+exp(-abs(rr-uR+.45)*1.3)*.22);
         totalEmissiveRadiance+=acc*(1.-uF)*(band(rr-5.,.05)*.9+band(rr-5.35,.03)*.4*step(.5,fract(atan(vWp.z,vWp.x)*3.8197-uT*.05)));
+        {vec3 gl=texture2D(uGlow,fuv).rgb;totalEmissiveRadiance+=gl*(diffuseColor.rgb*2.6+.012+.05*road);}
         totalEmissiveRadiance+=pad(vWp.xz,b0,t0)+pad(vWp.xz,b1,t1);`)};
   m.customProgramCacheKey=()=>'floor';return m;
 }
 // side panels of pillars, walls and platforms: the same surface, darker towards the ground (a cheap contact shadow)
 export function panelMaterial(color,style,hiQ,o={}){
   const S=surface(style,hiQ),m=new THREE.MeshStandardMaterial({color,map:S.map,normalMap:hiQ?S.normalMap:null,roughnessMap:S.pack,roughness:1,metalness:o.metal??.35,envMapIntensity:o.env??.9,emissive:new THREE.Color(o.glow??0),transparent:!!o.opacity,opacity:o.opacity??1}),sc=o.scale??.22,H=(o.h??4).toFixed(2);
-  m.onBeforeCompile=s=>{WPOS(s);
+  m.onBeforeCompile=s=>{WPOS(s);litUse(s);
     // world-space mapping: the texture has the same size on every wall and never stretches
     s.vertexShader=s.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
       {vec3 wn=abs(normalize(mat3(modelMatrix)*objectNormal));vec2 tuv=(wn.y>.6?vWp.xz:wn.x>wn.z?vWp.zy:vWp.xy)*${sc.toFixed(3)};
@@ -167,10 +225,10 @@ export function panelMaterial(color,style,hiQ,o={}){
         vRoughnessMapUv=tuv;
       #endif
       }`);
-    s.fragmentShader='varying vec3 vWp;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    s.fragmentShader='varying vec3 vWp;\n'+LIT()+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
       diffuseColor.rgb*=mix(.42,1.12,smoothstep(0.,${H},vWp.y));`)
       .replace('#include <emissivemap_fragment>',`totalEmissiveRadiance*=texture2D(roughnessMap,vRoughnessMapUv).r;`)
-      .replace('#include <opaque_fragment>',`{float fr=pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.);outgoingLight+=diffuseColor.rgb*fr*.7;}\n#include <opaque_fragment>`)};
+      .replace('#include <opaque_fragment>',`{float fr=pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.);outgoingLight+=diffuseColor.rgb*fr*.7;}\n${LIT_ADD}#include <opaque_fragment>`)};
   m.customProgramCacheKey=()=>'panel'+sc+H;return m;
 }
 
@@ -198,7 +256,7 @@ export function mergeStatic(group,keep=new Set()){
 // ---------- rim light ----------
 // Heroes, NPCs and bosses get a thin light along their outline in their own colour, so they stand out from any floor.
 export function rimLight(m,color,k=1){const c=new THREE.Color(color).multiplyScalar(k);
-  m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};s.fragmentShader='uniform vec3 uRim;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.);}\n#include <opaque_fragment>`)};
+  m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};litUse(s);s.fragmentShader='uniform vec3 uRim;\n'+LIT()+s.fragmentShader.replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.);}\n${LIT_ADD}#include <opaque_fragment>`)};
   m.customProgramCacheKey=()=>'rim';return m}
 
 // The armour of heroes and machines. Their vertices carry three numbers in the colour attribute: shading in the corners,
@@ -210,9 +268,9 @@ const ready=new Uint8Array([0,0,0,255]),blankTex=new THREE.DataTexture(ready,1,1
 export function armorLight(m,color,k,pat){
   const c=new THREE.Color(color).multiplyScalar(k),tex={value:blankTex},p=new THREE.Vector3(...pat);m.vertexColors=true;
   m.userData.pick=()=>{if(detailTex.userData.ready)tex.value=detailTex};
-  m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};s.uniforms.uDet=tex;s.uniforms.uPat={value:p};
+  m.onBeforeCompile=s=>{s.uniforms.uRim={value:c};s.uniforms.uDet=tex;s.uniforms.uPat={value:p};litUse(s);
     s.vertexShader='varying vec3 vB,vBn;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvB=position;vBn=normal;');
-    s.fragmentShader='uniform vec3 uRim,uPat;uniform sampler2D uDet;varying vec3 vB,vBn;\n'+s.fragmentShader
+    s.fragmentShader='uniform vec3 uRim,uPat;uniform sampler2D uDet;varying vec3 vB,vBn;\n'+LIT()+s.fragmentShader
       .replace('#include <color_fragment>',`vec3 dt=vec3(0.);
         #ifdef DETAIL
         {vec3 w=pow(abs(normalize(vBn)),vec3(6.));w/=w.x+w.y+w.z;vec3 q=vB*1.25;dt=(texture2D(uDet,q.zy).rgb*w.x+texture2D(uDet,q.xz).rgb*w.y+texture2D(uDet,q.xy).rgb*w.z)*uPat;}
@@ -228,7 +286,7 @@ export function armorLight(m,color,k,pat){
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));totalEmissiveRadiance*=.22+1.9*fr*fr+.8*vColor.g;}')
       .replace('#include <aomap_fragment>',`#include <aomap_fragment>
         {float o=vColor.r*vColor.r*(1.-.6*seam);reflectedLight.indirectSpecular*=o;reflectedLight.indirectDiffuse*=mix(.55,1.,vColor.r);}`)
-      .replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.4)*(.35+.65*vColor.r);}\n#include <opaque_fragment>`)};
+      .replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.4)*(.35+.65*vColor.r);}\n${LIT_ADD}#include <opaque_fragment>`)};
   if(detailOn)m.defines={...m.defines,DETAIL:1};m.customProgramCacheKey=()=>'armor';return m;
 }
 
@@ -245,7 +303,7 @@ export const FX_GEO={
   disc:rings([[0,.1],[.5,.16],[.85,.42],[.98,.8],[1,0]]),
   column:shade(new THREE.CylinderGeometry(1,1,1,16,8,true),(x,y)=>Math.max(0,.5-y)**1.6),
   sector:shade(new THREE.RingGeometry(.3,1,28,5,-Math.PI/2-.95,1.9),(x,y)=>{const r=(len(x,y)-.3)/.7,a=(Math.atan2(y,x)+Math.PI/2+.95)/1.9;return Math.max(0,r)**2.4*Math.min(1,a*1.6)*Math.min(1,(1-a)*5+.15)*1.5}),
-  bolt:(()=>{const g=new THREE.SphereGeometry(.17,12,10),p=g.attributes.position;for(let i=0;i<p.count;i++){const z=p.getZ(i);if(z<0){const k=-z/.17;p.setZ(i,z*7);p.setX(i,p.getX(i)*(1-k*.35));p.setY(i,p.getY(i)*(1-k*.35))}else p.setZ(i,z*1.5)}return shade(g,(x,y,z)=>z>0?1:Math.max(0,1+z/1.19)**2)})(),
+  bolt:(()=>{const g=new THREE.SphereGeometry(.17,20,16),p=g.attributes.position;for(let i=0;i<p.count;i++){const z=p.getZ(i);if(z<0){const k=-z/.17;p.setZ(i,z*7);p.setX(i,p.getX(i)*(1-k*.35));p.setY(i,p.getY(i)*(1-k*.35))}else p.setZ(i,z*1.5)}return shade(g,(x,y,z)=>z>0?1:Math.max(0,1+z/1.19)**2)})(),
   wall:shade(new THREE.CylinderGeometry(1,1,1.4,96,6,true),(x,y)=>(.72-y)/1.4),
 };
 // A material that lights up at the outline, for shields, domes and bubbles. It has `color` and `opacity` like the built-in
@@ -261,6 +319,41 @@ const AREA_F=`uniform vec3 c;uniform float o,uT;varying vec3 vP;${NOISE}
 export const fxTime={value:0};
 function fxShader(frag,color,k){const m=new THREE.ShaderMaterial({uniforms:{c:{value:new THREE.Color(color).multiplyScalar(k)},o:{value:1},uT:fxTime},vertexShader:SHELL_V,fragmentShader:frag,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true});
   m.color=m.uniforms.c.value;Object.defineProperty(m,'opacity',{get:()=>m.uniforms.o.value,set:v=>{m.uniforms.o.value=v},configurable:true});return m}
+// a swing: streaks run along the arc, only its outer edge is solid. o also drives the sweep: the swing opens as it fades
+const ARC_F=`uniform vec3 c;uniform float o,uT;varying vec3 vP;${NOISE}
+  void main(){float r=length(vP.xy),q=clamp((r-.3)/.7,0.,1.),a=(atan(vP.y,vP.x)+2.5208)/1.9,n=vn(vec2(q*17.,a*2.2-uT*7.))*.65+vn(vec2(q*41.,a*4.-uT*9.))*.35;
+    float ends=smoothstep(0.,.16,a)*smoothstep(1.,.84,a),edge=smoothstep(.9,.965,r)*smoothstep(1.,.985,r),body=q*q*(.05+.75*smoothstep(.42,.8,n));
+    gl_FragColor=vec4((c*(body+edge*1.1)+vec3(1.)*edge*.5*o)*o*ends,1.);}`;
+// a shot: a white-hot core, a coloured shell and a flickering tail
+const BOLT_F=`uniform vec3 c;uniform float o,uT;varying vec3 vN,vV,vP;${NOISE}
+  void main(){float f=abs(dot(normalize(vN),normalize(vV))),z=vP.z,k=clamp(-z/1.19,0.,1.),tail=(1.-k)*(1.-k),n=vn(vec2(z*7.+uT*22.,atan(vP.y,vP.x)*1.6+uT*3.));
+    float fl=mix(1.,.25+1.5*n,smoothstep(0.,.45,k));gl_FragColor=vec4((c*(.18+.75*f*f)*fl+vec3(1.15)*pow(f,7.)*tail*tail)*tail*o,1.);}`;
+// a flash of light, seen from any side: a bright middle and uneven rays
+const FLASH_F=`uniform vec3 c;uniform float o,uT;varying vec3 vP;${NOISE}
+  void main(){float r=length(vP.xy);if(r>1.)discard;float a=atan(vP.y,vP.x),s=c.r*7.+c.g*3.,ray=pow(vn(vec2(a*3.2+s,s))*.6+vn(vec2(a*8.+s,3.))*.4,2.);
+    float k=(1.-r)*(1.-r);gl_FragColor=vec4((c*(k*(.35+2.4*ray))+vec3(1.)*k*k*k*1.6)*o,1.);}`;
+// burnt ground: soot with embers that cool down
+const SCORCH_F=`uniform vec3 c;uniform float o,uT;varying vec3 vP;uniform float seed;${NOISE}
+  void main(){float r=length(vP.xy);if(r>1.)discard;vec2 p=vP.xy*3.+seed;float n=vn(p)*.55+vn(p*2.7)*.3+vn(p*6.1)*.15,m=smoothstep(1.,.15,r+(n-.5)*.9);
+    float cr=smoothstep(.07,0.,abs(n-.5))*smoothstep(.95,.2,r),hot=max(0.,o*1.5-.5);gl_FragColor=vec4(c*cr*hot*hot*1.1,m*.62*min(1.,o*2.2));}`;
+export const arcMat=(color,k=1)=>fxShader(ARC_F,color,k),boltMat=(color,k=1)=>fxShader(BOLT_F,color,k),flashMat=(color,k=1)=>fxShader(FLASH_F,color,k);
+export function scorchMat(color,k=1){const m=fxShader(SCORCH_F,color,k);m.uniforms.seed={value:Math.random()*40};m.blending=THREE.NormalBlending;m.polygonOffset=true;m.polygonOffsetFactor=-2;return m}
+
+// Sparks: every particle is a small quad that stretches along its flight, so fast ones are streaks and slow ones round
+// motes. One draw call for all of them.
+export class Sparks{
+  constructor(max){this.max=max;const g=this.geo=new THREE.InstancedBufferGeometry(),q=new THREE.PlaneGeometry(2,2);g.setIndex(q.index);g.setAttribute('position',q.attributes.position);
+    const at=(n,k)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(max*k),k);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute(n,a);return a};
+    this.pos=at('iP',4);this.vel=at('iV',3);this.col=at('iC',3);g.instanceCount=0;
+    this.mesh=new THREE.Mesh(g,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,vertexShader:`attribute vec4 iP;attribute vec3 iV,iC;varying vec2 vQ;varying vec3 vC;varying float vS;
+      void main(){vec4 p=viewMatrix*vec4(iP.xyz,1.);vec2 v=(viewMatrix*vec4(iV,0.)).xy;float s=length(v);vec2 d=s>.01?v/s:vec2(0.,1.);vS=clamp((s-1.2)*.4,0.,1.);
+        float w=iP.w*mix(1.,.42,vS),l=w+s*.05*iP.w*5.;p.xy+=vec2(-d.y,d.x)*position.x*w+d*position.y*l;vQ=position.xy;vC=iC;gl_Position=projectionMatrix*p;}`,
+      fragmentShader:`varying vec2 vQ;varying vec3 vC;varying float vS;void main(){float r=length(vQ);if(r>1.)discard;float k=1.-r;
+        float a=mix(k*k*.9,k*(.5+.5*smoothstep(-1.,.7,vQ.y)),vS);gl_FragColor=vec4(vC*a+vec3(dot(vC,vec3(.33)))*pow(k,4.)*mix(.5,1.1,vS),1.);}`}));
+    this.mesh.frustumCulled=false}
+  put(i,q,k){const P=this.pos.array,V=this.vel.array,C=this.col.array;P[i*4]=q.x;P[i*4+1]=q.y;P[i*4+2]=q.z;P[i*4+3]=(q.s||.16)*(.45+.55*k);V[i*3]=q.vx;V[i*3+1]=q.vy;V[i*3+2]=q.vz;C[i*3]=q.r*k;C[i*3+1]=q.g*k;C[i*3+2]=q.b*k}
+  end(n){this.geo.instanceCount=n;this.mesh.visible=n>0;for(const a of [this.pos,this.vel,this.col]){a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);if(n)a.needsUpdate=true}}
+}
 export const shellMat=(color,k=1)=>fxShader(SHELL_F,color,k);
 export const areaMat=(color,k=1)=>fxShader(AREA_F,color,k);
 
@@ -284,15 +377,18 @@ const cityV=`attribute vec3 tint;varying vec3 vW,vL,vC,vNn;varying float vS;void
   vL=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));vS=fract(instanceMatrix[3].x*3.17+instanceMatrix[3].z*1.31);gl_Position=projectionMatrix*viewMatrix*w;}`;
 const cityF=`uniform vec3 hz,fogc;varying vec3 vW,vL,vC,vNn;varying float vS;${NOISE}
   void main(){float side=1.-step(.5,abs(vNn.y)),h=smoothstep(-24.,26.,vW.y);vec3 col=mix(hz*.055,hz*.02+.008,h);
-    vec2 q=vec2(abs(vNn.x)>.5?vL.z:vL.x,vL.y)/vec2(.62,.86),c=floor(q),f=fract(q);float px=max(fwidth(q.x),fwidth(q.y)),on=step(.62,h21(c+floor(vS*91.)))*step(.25,h21(vec2(c.y,vS*40.)));
+    vec2 q=vec2(abs(vNn.x)>.5?vL.z:vL.x,vL.y)/vec2(.62,.86),c=floor(q),f=fract(q);float px=max(fwidth(q.x),fwidth(q.y)),on=step(.66,h21(c+floor(vS*91.)))*step(.35,h21(vec2(c.y,vS*40.)));
     float win=smoothstep(.12,.2,f.x)*smoothstep(.88,.8,f.x)*smoothstep(.2,.3,f.y)*smoothstep(.8,.7,f.y);win=mix(win,.35,smoothstep(.25,.9,px));
-    vec3 wc=mix(vec3(1.,.82,.58),vC,step(.55,h21(c*1.7+vS*9.)));col+=wc*win*on*side*(.16+.42*vS);
+    vec3 wc=mix(mix(vec3(1.,.82,.58),hz+.12,.45),vC,step(.76,h21(c*1.7+vS*9.)));col+=wc*win*on*side*(.1+.3*vS)*(.35+.65*h);
     col+=(1.-side)*hz*.02;col=mix(col,vC*.9,side*step(.9,vS)*smoothstep(.06,.02,abs(fract(vL.y*.07)-.5))*.45);
-    float d=length(vW.xz);gl_FragColor=vec4(mix(col,mix(fogc,hz,.22),smoothstep(38.,118.,d)*.86),1.);}`;
+    float d=length(vW.xz);col=mix(col,mix(fogc,hz,.2),smoothstep(0.,-24.,vW.y)*.6);gl_FragColor=vec4(mix(col,mix(fogc,hz,.22),smoothstep(38.,118.,d)*.86),1.);}`;
 const abyssF=`uniform vec3 hz,fogc,acc;uniform float uT;varying vec3 vW;${NOISE}
   void main(){vec2 p=vW.xz;float d=length(p),n=vn(p*.05+uT*.012)*.6+vn(p*.13-uT*.02)*.4;vec2 g=abs(fract(p/9.)-.5),l=abs(fract(p/3.)-.5);
     float road=smoothstep(.47,.5,max(g.x,g.y)),blk=step(.7,h21(floor(p/1.5)))*smoothstep(.4,.2,max(abs(fract(p.x/1.5)-.5),abs(fract(p.y/1.5)-.5)));
     vec3 col=fogc*.8+hz*(.012+.07*smoothstep(.35,.8,n));col+=mix(hz,acc,h21(floor(p/9.)))*(road*.17+blk*.08)*(1.-smoothstep(.35,.75,n)*.8);
+    // traffic: lights that move along the streets in both directions
+    vec2 q=p/9.,lane=abs(fract(q)-.5);for(int i=0;i<2;i++){vec2 s=i==0?q:q.yx;float w=floor(s.y+.5),o=abs(s.y-w),dir=sign(s.y-w),u=s.x*2.2+dir*uT*(.35+.3*h21(vec2(w,3.)))+w*7.3,id=floor(u);
+      float car=step(.55,h21(vec2(id,w*3.1+dir)))*smoothstep(.16,.0,abs(fract(u)-.5))*smoothstep(.02,.0,abs(o-.028));col+=mix(vec3(1.,.86,.62),vec3(1.,.16,.2),step(0.,dir))*car*.9;}
     gl_FragColor=vec4(mix(col,mix(fogc,hz,.22),smoothstep(45.,120.,d)),1.);}`;
 // the sky, the city around the arena (one draw call) and its streets far below, so the arena floats above it
 export function surroundings(L,T,R,rnd){

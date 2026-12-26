@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {CLASSES,NPCS,BOSSES,MAPS,TEAM_COL,skinOf,heightAt} from './sim.js';
 import {heroBody,foeBody,partGeo} from './heroes.js';
-import {LOOKS,floorMaterial,panelMaterial,surroundings,mapEnv,lavaFrag,spotTex,rbox,prism,mergeStatic,rimLight,armorLight,shellMat,areaMat,FX_GEO,fxTime} from './gfx.js';
+import {LOOKS,floorMaterial,floorPaint,panelMaterial,surroundings,mapEnv,lavaFrag,spotTex,rbox,prism,mergeStatic,rimLight,armorLight,shellMat,areaMat,FX_GEO,fxTime} from './gfx.js';
 const PORTAL_COL=[0x7df9ff,0xff7de9];
 
 export const HDR=(c,k=2.4)=>new THREE.Color(c).multiplyScalar(k);
@@ -151,6 +151,7 @@ export function buildArena(scene,mapKey,hiQ,renderer){
   map.bases.forEach((b,i)=>{const l=new THREE.PointLight(TEAM_COL[i],22,18,1.2);l.position.set(b.x,5,b.z);g.add(l)});
   // floor: one material draws the tiles, the running light in the joints and the painted rings
   const F=map.field,FW=F?2*(F.hx+(map.goals?.depth||0))+4:0,FD=F?2*F.hz+4:0,fu={},fm=floorMaterial(L,T,map,hiQ,fu);
+  const half=F?Math.max(FW,FD)/2:R+2,FP=floorPaint(map,half,hiQ,TEAM_COL,T.accent);fu.uE.value=half;fu.uPaint.value=FP.paint;fu.uGlow.value=FP.glow;
   fu.t0.value.set(TEAM_COL[0]);fu.t1.value.set(TEAM_COL[1]);
   flat(tileUV(F?new THREE.PlaneGeometry(FW,FD):new THREE.CircleGeometry(R+2,96)),fm,0,0,0).receiveShadow=true;updaters.push((dt,t)=>fu.uT.value=t);
   // the platform the arena stands on, floating above the city
@@ -297,5 +298,5 @@ export function buildArena(scene,mapKey,hiQ,renderer){
   scene.add(g);
   return{group:g,mapKey,solids,marks,
     update(dt,t){fxTime.value=t;for(const f of updaters)f(dt,t)},
-    dispose(){scene.remove(g);if(env){if(scene.environment===env)scene.environment=null;env.dispose()}g.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();o.isInstancedMesh&&o.dispose();if(o.material)for(const mt of Array.isArray(o.material)?o.material:[o.material])mt.dispose()})}};
+    dispose(){scene.remove(g);FP.paint.dispose();FP.glow.dispose();if(env){if(scene.environment===env)scene.environment=null;env.dispose()}g.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();o.isInstancedMesh&&o.dispose();if(o.material)for(const mt of Array.isArray(o.material)?o.material:[o.material])mt.dispose()})}};
 }

@@ -79,9 +79,9 @@ class Player{
     this.skeleton=new THREE.Skeleton(this.bones,H.bones.map(([,,r])=>new THREE.Matrix4().makeTranslation(-r[0],-r[1],-r[2])));
     this.q=new Float32Array(this.N*4);this.t=new Float32Array(this.N*4);this.p=[0,0,0];this.s=[0,0,0];this.s2=[0,0,0];this.reset();
   }
-  reset(){this.phase=0;this.idle=Math.random();this.run=0;this.yaw=0;this.back=0;this.one=null;this.hit=1;this.stunW=0;this.stunT=0;this.emote=null;this.emW=0;this.emK=null;this.emT=0;this.die=-1;this.vx=this.vz=0;this.still=0;this.wait=5+Math.random()*7;this.sw=[0,0,0,0]}
-  // one-shot upper-body clips: 'atk' and 'cast'
-  play(k){this.one={k,t:0}}
+  reset(){this.phase=0;this.idle=Math.random();this.run=0;this.yaw=0;this.back=0;this.one=null;this.hit=1;this.stunW=0;this.stunT=0;this.emote=null;this.emW=0;this.emK=null;this.emT=0;this.die=-1;this.vx=this.vz=0;this.still=0;this.wait=5+Math.random()*7;this.sw=[0,0,0,0];this.dashW=this.dashT=this.airW=this.airT=0}
+  // one-shot clips: 'atk' and 'cast' move the upper body; 'ult' and 'land' the whole hero while it stands
+  play(k){if(!this.H.c[k]){if(k!=='ult')return;k='cast'}if(k==='atk'&&this.one?.k==='ult'&&this.one.t<.65)return;this.one={k,t:0}}
   hurt(){if(this.hit>.6)this.hit=0}
   sample(k,f,w,mask){
     const c=this.H.c[k],T=this.t,Q=this.q,nb=c.b.length,x=Math.max(0,Math.min(1,f))*(c.n-1),i=Math.min(c.n-2,Math.floor(x)),r=x-i;
@@ -107,7 +107,8 @@ class Player{
   // steps per metre: a sprinting hero takes longer steps instead of moving the legs too fast to see
   static cadence(sp,run){return sp/(run+.2*sp)}
   // sp: speed, dir: angle of the movement against the direction the hero faces
-  update(dt,sp=0,dir=0,stun=false){
+  // act: 1 = lunging (evade, charge), 2 = in the air
+  update(dt,sp=0,dir=0,stun=false,act=0){
     const C=this.H.c,k=Math.min(1,dt*10);
     if(this.die>=0){this.die+=dt;this.q.fill(0);this.sample('die',this.die/C.die.d,1);this.apply();return}
     // the legs run where the hero goes, the chest keeps aiming; running backwards plays the steps in reverse
@@ -115,12 +116,14 @@ class Player{
     this.yaw+=((sp>.6?Math.max(-1.3,Math.min(1.3,y)):0)-this.yaw)*Math.min(1,dt*11);this.run+=(Math.min(1,sp/3.4)-this.run)*Math.min(1,dt*12);
     this.phase=(this.phase+Player.cadence(sp,this.H.run)*dt*(bk?-1:1)+1)%1;this.idle=(this.idle+dt/C.idle.d)%1;
     this.sample('idle',this.idle,1);if(this.run>.01)this.sample('run',this.phase,this.run);
+    this.dashT=act===1?Math.min(1,this.dashT+dt/.24):this.dashW<.05?0:this.dashT;this.dashW+=((act===1?1:0)-this.dashW)*Math.min(1,dt*(act===1?26:9));if(this.dashW>.02&&C.dash)this.sample('dash',this.dashT,this.dashW*(bk?.55:1));
+    this.airW+=((act===2?1:0)-this.airW)*Math.min(1,dt*(act===2?12:16));if(this.airW>.02&&C.air){this.airT=(this.airT+dt/C.air.d)%1;this.sample('air',this.airT,this.airW)}
     this.stunW+=((stun?1:0)-this.stunW)*k;if(this.stunW>.02){this.stunT=(this.stunT+dt/C.stun.d)%1;this.sample('stun',this.stunT,this.stunW)}
     if(this.emote&&this.emote!==this.emK){this.emK=this.emote;this.emT=0}
     this.emW+=((this.emote?1:0)-this.emW)*k;if(this.emW>.02&&C[this.emK]){this.emT=(this.emT+dt/C[this.emK].d)%1;this.sample(this.emK,this.emT,this.emW,this.emK==='wave'?this.upper:null)}
-    if(this.one){const o=this.one,d=C[o.k].d;o.t+=dt;const f=o.t/d,look=o.k==='look';if(f>=1||look&&(sp>.6||stun||this.emote))this.one=null;else this.sample(o.k,f,smooth(o.t/(look?.3:.05))*smooth((1-f)/(look?.12:.35)),this.upper)}
+    if(this.one){const o=this.one,d=C[o.k].d;o.t+=dt;const f=o.t/d,look=o.k==='look';if(f>=1||look&&(sp>.6||stun||this.emote))this.one=null;else{const w=smooth(o.t/(look?.3:.05))*smooth((1-f)/(look?.12:.35)),full=o.k==='ult'||o.k==='land';if(full&&this.run<.95)this.sample(o.k,f,w*(1-this.run));this.sample(o.k,f,full?w*(1-this.run*(o.k==='land'?.7:0)):w,this.upper)}}
     // standing still for a while: the hero looks around and checks the weapon
-    this.still=sp>.6||this.one||stun||this.emote||this.hit<1?0:this.still+dt;if(this.still>this.wait){this.still=0;this.wait=7+Math.random()*9;if(C.look)this.play('look')}
+    this.still=sp>.6||act||this.one||stun||this.emote||this.hit<1?0:this.still+dt;if(this.still>this.wait){this.still=0;this.wait=7+Math.random()*9;if(C.look)this.play('look')}
     if(this.hit<1){this.hit+=dt/C.hit.d;if(!this.one)this.sample('hit',this.hit,.75*smooth((1-this.hit)*2),this.upper)}
     if(Math.abs(this.yaw)>.01){this.turn(this.hips,this.yaw);this.turn(this.spine,-this.yaw*.92)}
     this.sway(dt,sp,dir);

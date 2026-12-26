@@ -93,6 +93,17 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zi',title:'Světla, jiskry a nové podlahy',items:[
+    'Střely, výbuchy, blesky, relikvie i laserová ramena teď osvětlují podlahu, sloupy a hrdiny kolem sebe.',
+    'Podlahy arén mají vlastní plán: lesklé cesty mezi základnami a středem, malované čáry, šipky a výstražné pruhy u okraje. Sloupy, lávové jámy a brány vrhají na zem barevné světlo.',
+    'Jiskry za letu tvoří světelné stopy, střely mají žhavé jádro a plápolající ohon a seky zblízka se rozmáchnou v pruzích.',
+    'Po výbuchu a pádu hrdiny zůstane na zemi spáleniště s uhlíky, které během pár vteřin vyhasne.',
+    'Město pod arénou je klidnější, utápí se v oparu a v ulicích jezdí auta, takže neruší při boji.']},
+  {id:'2026-12zh',title:'Nové pohyby a stupně vítězů',items:[
+    'Po zápase stojí tři nejlepší hrdinové vítězného týmu na stupních vítězů, uprostřed ten nejlepší. Každý má na sobě svůj vzhled a vlastní vítěznou pózu.',
+    'Ultimátka má vlastní pohyb: hrdina se celý přikrčí, nabere energii a pak ji vypustí.',
+    'Při úskoku a výpadu se hrdina vrhne do nízkého výpadu. Na skokanském můstku letí s pokrčenou nohou a po dopadu ztlumí náraz v kolenou.',
+    'Do arény hrdinové přilétají shora v paprsku barvy svého týmu.']},
   {id:'2026-12zg',title:'Hrdinové jsou vždy vidět',items:[
     'Opraveno: když se model hrdiny nestáhl, zůstal po něm jen kruh a stín. Teď ho hned zastoupí jednoduchá postava, hra stahování sama opakuje a po dokončení ji vymění za správný model.',
     'Modely se po nasazení nové verze načtou mnohem rychleji, protože je server připraví za zlomek času.']},

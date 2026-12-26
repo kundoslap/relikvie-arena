@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import * as S from './sim.js';
 import {buildHero,buildNpc,buildBoss,buildArena,partGroup,HDR} from './models.js';
 import {preloadHeroes,cadence} from './heroes.js';
-import {mergeStatic,Pipeline,FX_GEO,LOOKS,mapEnv,shellMat,areaMat} from './gfx.js';
+import {mergeStatic,Pipeline,FX_GEO,LOOKS,mapEnv,shellMat,areaMat,arcMat,boltMat,flashMat,scorchMat,Sparks,fxLights,setupLights} from './gfx.js';
 import * as Hub from './hub.js';
 import {svg,esc} from './hub.js';
 import * as Social from './social.js';
@@ -22,7 +22,7 @@ let isTouch=matchMedia('(pointer: coarse)').matches;
 const ICE_GEO=new THREE.IcosahedronGeometry(1.05,0),ICE_MAT=new THREE.MeshStandardMaterial({color:0xcfefff,emissive:0x2a5a7a,metalness:.1,roughness:.05,transparent:true,opacity:.42,depthWrite:false});
 
 // ---------- renderer ----------
-const hiQ=Cfg.quality()==='high';preloadHeroes(!hiQ);
+const hiQ=Cfg.quality()==='high';preloadHeroes(!hiQ);const LIGHTS=setupLights(hiQ);
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
 const pixelRatio=()=>Math.min(devicePixelRatio,hiQ?2:1.25)*Cfg.get('scale');
 renderer.setPixelRatio(pixelRatio());
@@ -70,31 +70,39 @@ relicMesh.add(new THREE.Mesh(new THREE.SphereGeometry(.95,24,16),shellMat(0xffc6
 relicMesh.position.y=1.6;relicMesh.visible=false;scene.add(relicMesh);relicLight.position.y=2.2;scene.add(relicLight);
 
 // ---------- particles & fx ----------
-const PMAX=4000,pPos=new Float32Array(PMAX*3),pCol=new Float32Array(PMAX*3),parts=[];
-const pGeo=new THREE.BufferGeometry();pGeo.setAttribute('position',new THREE.BufferAttribute(pPos,3));pGeo.setAttribute('color',new THREE.BufferAttribute(pCol,3));
-const pTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'rgba(255,255,255,.6)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
-const points=new THREE.Points(pGeo,new THREE.PointsMaterial({size:.55,map:pTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));points.frustumCulled=false;scene.add(points);
+const PMAX=4000,parts=[],sparks=new Sparks(PMAX);scene.add(sparks.mesh);
 const _c=new THREE.Color();
 function burst(p,color,n,spd=6,up=3,life=.6,y=1.2){_c.set(color);if(!hiQ)n*=.5;n=Math.ceil(n*Cfg.get('particles'));const f=gy(p.x,p.z);
-  for(let i=0;i<n&&parts.length<PMAX;i++){const a=rnd(0,Math.PI*2),s=rnd(.2,1)*spd;parts.push({x:p.x,y:y+f,z:p.z,f,vx:Math.cos(a)*s,vy:rnd(0,up),vz:Math.sin(a)*s,l:life*rnd(.6,1.2),m:life,r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
+  for(let i=0;i<n&&parts.length<PMAX;i++){const a=rnd(0,Math.PI*2),s=rnd(.2,1)*spd;parts.push({x:p.x,y:y+f,z:p.z,f,vx:Math.cos(a)*s,vy:rnd(0,up),vz:Math.sin(a)*s,l:life*rnd(.6,1.2),m:life,s:rnd(.1,.21),r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
 function updParts(dt){let n=0;
   for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.l-=dt;if(q.l<=0){parts[i]=parts[parts.length-1];parts.pop();continue}
     q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;q.vy-=4*dt;q.vx*=.96;q.vz*=.96;const fl=(q.f||0)+.05;if(q.y<fl){q.y=fl;q.vy*=-.3}}
-  for(const q of parts){const k=q.l/q.m;pPos[n*3]=q.x;pPos[n*3+1]=q.y;pPos[n*3+2]=q.z;pCol[n*3]=q.r*k;pCol[n*3+1]=q.g*k;pCol[n*3+2]=q.b*k;n++}
-  pGeo.setDrawRange(0,n);pGeo.attributes.position.needsUpdate=true;pGeo.attributes.color.needsUpdate=true}
+  for(const q of parts)sparks.put(n++,q,q.l/q.m);sparks.end(n)}
+// Light of the effects on everything around: short flashes with a fade, plus whatever glows steadily this frame.
+// The brightest ones near the middle of the view go to the shaders (gfx.js, fxLights).
+const flashes=[],lit=[];
+function lightFx(p,color,r,k=1,dur=.4,y=1.2){if(flashes.length<60){const c=HDR(color,k);flashes.push({x:p.x,y:y+gy(p.x,p.z),z:p.z,r,cr:c.r,cg:c.g,cb:c.b,t:0,dur})}}
+function glowAt(x,y,z,r,c,k){lit.push({x,y,z,r,cr:c.r*k,cg:c.g*k,cb:c.b*k,k})}
+function updLights(dt,cx,cz){
+  for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.t+=dt;const k=1-f.t/f.dur;if(k<=0){flashes.splice(i,1);continue}lit.push({x:f.x,y:f.y,z:f.z,r:f.r,cr:f.cr*k*k,cg:f.cg*k*k,cb:f.cb*k*k,k:k*k*3})}
+  for(const l of lit)l.w=(l.k||1)*l.r/(6+Math.hypot(l.x-cx,l.z-cz));
+  lit.sort((a,b)=>b.w-a.w);const P=fxLights.p.value,C=fxLights.c.value;
+  for(let i=0;i<LIGHTS;i++){const l=lit[i];if(l){P[i].set(l.x,l.y,l.z,l.r);C[i].set(l.cr,l.cg,l.cb)}else P[i].w=0}
+  lit.length=0}
 let fxList=[];
 // soft shapes with the fade in their vertex colours (drawn with fxMat), and plain ones (drawn with addMat)
 const RING_GEO=FX_GEO.ring,DISC_GEO=FX_GEO.disc,SECTOR_GEO=FX_GEO.sector,COL_GEO=FX_GEO.column,WALL_GEO=FX_GEO.wall,PROJ_GEO=FX_GEO.bolt;
-const BEAM_GEO=new THREE.CylinderGeometry(1,1,1,8,1,true),DOME_GEO=new THREE.SphereGeometry(1,40,24),AREA_GEO=new THREE.CircleGeometry(1,48);
+const BEAM_GEO=new THREE.CylinderGeometry(1,1,1,8,1,true),DOME_GEO=new THREE.SphereGeometry(1,40,24),AREA_GEO=new THREE.CircleGeometry(1,48),DISC2_GEO=new THREE.PlaneGeometry(2,2);
 const BOX_Z=new THREE.BoxGeometry(1,1,1).translate(0,0,.5);
-for(const g of [BEAM_GEO,DOME_GEO,AREA_GEO,BOX_Z,...Object.values(FX_GEO)])g.userData.shared=true;
+for(const g of [BEAM_GEO,DOME_GEO,AREA_GEO,DISC2_GEO,BOX_Z,...Object.values(FX_GEO)])g.userData.shared=true;
 // Short effects reuse their materials: a brand-new material makes three.js work out its shader setup again on first
 // draw, which with dozens of rings and flashes a second was the biggest single cost of a frame.
-const matPool={a:[],v:[],w:[],s:[],z:[]};
+const matPool={a:[],v:[],w:[],s:[],z:[],c:[],f:[],b:[]};
 const pooled=(key,color,k,make)=>{const m=matPool[key].pop();if(m){m.color.copy(HDR(color,k));m.opacity=1;return m}const n=make();n.userData.pool=key;return n};
 const addMat=(color,k=2.4,extra={})=>pooled(extra.wireframe?'w':extra.vertexColors?'v':'a',color,k,()=>new THREE.MeshBasicMaterial({color:HDR(color,k),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,...extra}));
 const fxMat=(color,k=2.4)=>addMat(color,k,{vertexColors:true});
 const domeMat=(color,k=1.6)=>pooled('s',color,k,()=>shellMat(color,k)),zoneMat=(color,k=1.2)=>pooled('z',color,k,()=>areaMat(color,k));
+const swingMat=(color,k=1.8)=>pooled('c',color,k,()=>arcMat(color,k)),burstMat=(color,k=1.6)=>pooled('f',color,k,()=>flashMat(color,k)),burnMat=(color,k=1.6)=>pooled('b',color,k,()=>scorchMat(color,k));
 // three.js draws a transparent double-sided material twice a frame (back faces, then front faces) and re-checks its shader
 // both times; for glowing neon parts one pass looks the same. Models and maps get the flag when they are built and
 // a sweep once a second catches anything added later.
@@ -104,19 +112,23 @@ function singlePass(root){root.traverse(o=>{const ms=o.material?(Array.isArray(o
 function releaseMat(m){if(!m||m.userData.shared)return;const P=matPool[m.userData.pool];if(P&&P.length<200)P.push(m);else m.dispose()}
 // projectiles: one sphere and one material per colour for all of them, instead of new ones for every shot
 const projMats=new Map();
-function projMat(c){let m=projMats.get(c);if(!m){m=new THREE.MeshBasicMaterial({color:HDR(c,3),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});m.userData.shared=true;projMats.set(c,m)}return m}
+function projMat(c){let m=projMats.get(c);if(!m){m=boltMat(c,2.6);m.userData.shared=true;projMats.set(c,m)}return m}
 function addFx(obj,dur,upd){if(LV)obj.position.y+=gy(obj.position.x,obj.position.z);scene.add(obj);fxList.push({obj,t:0,dur,upd})}
-function dropFx(f){scene.remove(f.obj);f.obj.traverse(o=>releaseMat(o.material))}
+function dropFx(f){f.end?.();scene.remove(f.obj);f.obj.traverse(o=>releaseMat(o.material))}
 function updFx(dt){for(let i=fxList.length-1;i>=0;i--){const f=fxList[i];f.t+=dt;const k=f.t/f.dur;if(k>=1){dropFx(f);fxList.splice(i,1);continue}f.upd(k,f.obj)}}
 function ringFx(p,color,r0,r1,dur=.45,op=1){const m=new THREE.Mesh(RING_GEO,fxMat(color));m.rotation.x=-Math.PI/2;m.position.set(p.x,.1,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r0+(r1-r0)*(1-(1-k)**3));o.material.opacity=op*(1-k)})}
-function discFx(p,color,r,dur=.35){const m=new THREE.Mesh(DISC_GEO,fxMat(color,1.5));m.rotation.x=-Math.PI/2;m.position.set(p.x,.06,p.z);m.scale.setScalar(r);addFx(m,dur,(k,o)=>{o.material.opacity=.7*(1-k)**1.5})}
+function discFx(p,color,r,dur=.35){const m=new THREE.Mesh(DISC_GEO,fxMat(color,1.5));m.rotation.x=-Math.PI/2;m.position.set(p.x,.06,p.z);m.scale.setScalar(r);addFx(m,dur,(k,o)=>{o.material.opacity=.34*(1-k)**1.5})}
 function beamFx(a,b,color,w=.1,dur=.25){const m=new THREE.Mesh(BEAM_GEO,addMat(color,3));m.position.copy(a).add(b).multiplyScalar(.5);m.scale.set(w,a.distanceTo(b),w);
   m.quaternion.setFromUnitVectors(new V3(0,1,0),b.clone().sub(a).normalize());addFx(m,dur,(k,o)=>{o.material.opacity=1-k;o.scale.x=o.scale.z=w*(1-k*.7)})}
 function boltFx(a,b,color){let p=a.clone();for(let i=1;i<=6;i++){const q=a.clone().lerp(b,i/6);if(i<6)q.add(new V3(rnd(-.5,.5),rnd(-.4,.4),rnd(-.5,.5)));beamFx(p,q,color,.07,.3);p=q}}
 function columnFx(p,color){for(const [c,w,d,k] of [[color,1.1,.55,1.1],[color,.4,.45,2.2],[0xffffff,.12,.3,2.4]]){const m=new THREE.Mesh(COL_GEO,fxMat(c,k));m.position.set(p.x,7,p.z);m.scale.set(w,14,w);addFx(m,d,(q,o)=>{o.material.opacity=1-q;o.scale.x=o.scale.z=w*(1-q*.6)})}}
 function domeFx(p,color,r,dur=.8){const m=new THREE.Mesh(DOME_GEO,domeMat(color,2.4));m.position.set(p.x,0,p.z);addFx(m,dur,(k,o)=>{o.scale.setScalar(r*(.4+.6*Math.min(1,k*3)));o.material.opacity=.7*(1-k)})}
-function arcFx(p,face,color,range){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,fxMat(color,1.8));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,.7,p.z);g.rotation.y=face;m.scale.setScalar(range);addFx(g,.18,(k,o)=>{o.children[0].material.opacity=.8*(1-k)})}
-function slashFx(p,face,color,tilt){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,fxMat(color,2.6));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,1.1,p.z);g.rotation.set(tilt,face,0);m.scale.setScalar(2.6);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=1-k;o.rotation.y=face+k*.6*Math.sign(tilt||1)})}
+// a flash facing the camera, and burnt ground that stays for a few seconds (at most 16 spots at once)
+function flashFx(p,color,r,dur=.22,y=1.2){const m=new THREE.Mesh(DISC2_GEO,burstMat(color));m.position.set(p.x,y,p.z);m.quaternion.copy(camera.quaternion);m.rotateZ(rnd(0,6));addFx(m,dur,(k,o)=>{o.scale.setScalar(r*(.55+.45*k));o.material.opacity=(1-k)**2})}
+let burns=0;const EMBER=new THREE.Color(0xff6a24);
+function burnFx(p,color,r){if(!hiQ||burns>=16)return;burns++;const m=new THREE.Mesh(DISC2_GEO,burnMat(_c.set(color).lerp(EMBER,.7).getHex()));m.rotation.set(-Math.PI/2,0,rnd(0,6));m.position.set(p.x,.035+burns*.001,p.z);m.scale.setScalar(r);m.renderOrder=-1;addFx(m,3.6,(k,o)=>{o.material.opacity=1-k});fxList.at(-1).end=()=>burns--}
+function arcFx(p,face,color,range){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,swingMat(color,1.7));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,.7,p.z);g.rotation.y=face;m.scale.setScalar(range);lightFx({x:p.x+Math.sin(face)*range*.5,z:p.z+Math.cos(face)*range*.5},color,range*1.5,.9,.22);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=.8*(1-k)})}
+function slashFx(p,face,color,tilt){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,swingMat(color,2.4));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,1.1,p.z);g.rotation.set(tilt,face,0);m.scale.setScalar(2.6);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=1-k;o.rotation.y=face+k*.6*Math.sign(tilt||1)})}
 function teleFx(e){
   const col=0xff3355;
   if(e.sh==='c'){const g=new THREE.Group();g.position.set(e.x,.09,e.z);
@@ -309,7 +321,7 @@ function buildBall(info){
 function updBallMesh(dt,t){
   // the arms turn on the match clock (smoothed between snapshots)
   const st=G.last?.t;if(st!=null){sweepT+=dt;if(Math.abs(sweepT-st)>.35)sweepT=st;else sweepT+=(st-sweepT)*Math.min(1,dt*2)}
-  for(const M of sweepMeshes){const P=S.sweepPose(M.W,sweepT);M.g.position.set(P.x,0,P.z);M.arm.rotation.y=-P.a}
+  for(const M of sweepMeshes){const P=S.sweepPose(M.W,sweepT);M.g.position.set(P.x,0,P.z);M.arm.rotation.y=-P.a;for(const s of [-.7,-.25,.25,.7])glowAt(P.x+Math.cos(P.a)*M.W.len*s,.9,P.z+Math.sin(P.a)*M.W.len*s,4.2,_c.set(0x7dffb0),.5)}
   updTraps(dt,t);
   if(!ballMesh)return;const b=G.last?.bl,K=ballMesh;if(!b){K.g.visible=K.mark.visible=false;return}
   const [st2,x,z,car]=b,v=st2===1?views.get(car):null;K.g.visible=st2!==2;K.mark.visible=st2===0;
@@ -338,7 +350,7 @@ function clearWorld(){
   for(const v of [...views.values()])dropView(v);
   for(const map of [projMeshes,zoneMeshes,beamMeshes,ringMeshes,lootMeshes]){for(const m of map.values()){scene.remove(m);m.traverse(o=>releaseMat(o.material))}map.clear()}
   for(const m of pointMeshes)scene.remove(m.g);pointMeshes=[];
-  fxList.forEach(dropFx);fxList=[];parts.length=0;floaters.forEach(f=>f.el.remove());floaters=[];$('#feed').innerHTML='';
+  fxList.forEach(dropFx);fxList=[];parts.length=0;flashes.length=0;floaters.forEach(f=>f.el.remove());floaters=[];$('#feed').innerHTML='';
   Object.assign(G,{roster:new Map(),snaps:[],last:null,evq:[],stats:[],ended:false,pred:null,show:null,hist:[],pendingCast:[],you:0,slotsFor:'',tut:null});
   tutMarker(null);$('#hud').classList.remove('tut');$('#tut').hidden=true;clearSignals();
   relicMesh.visible=false;relicLight.intensity=0;removeCart();removeBall();
@@ -438,22 +450,22 @@ function atkSound(e,v){
   sfx(B?.type==='melee'?'swing':'shot',v,o);
 }
 const EV={
-  dmg:e=>{floatText(e,e.a,e.o?'dot':e.s&&e.s===G.you?'out':e.g===G.you?'in':'dmg');burst(e,e.c,e.o?2:6,4,2,.35);
+  dmg:e=>{floatText(e,e.a,e.o?'dot':e.s&&e.s===G.you?'out':e.g===G.you?'in':'dmg');burst(e,e.c,e.o?2:9,e.o?4:8,3,.35);if(!e.o){flashFx(e,e.c,e.a>=40?1.5:.9,.14);lightFx(e,e.c,4,.8,.16)}
     const v=views.get(e.g);if(v&&!e.o){if(v.flash<.03)v.flash=.14;if(e.a>=12)v.model.hero?.hurt()}if(e.g===G.you&&!e.o){G.shake=Math.max(G.shake,Math.min(.6,e.a/80));if(e.a>=40){screenFlash(.5);buzz(25,250)}}
     if(!e.o){if(e.g===G.you)ui('hitIn',{gap:.09,vol:Math.min(1.1,.5+e.a/60)});else if(e.s===G.you)ui('hitOut',{gap:.04,big:e.a>=60,vol:.8});else sfx('hit',e,{gap:.05,vol:.8})}},
   heal:e=>{floatText(e,'+'+e.a,'heal');if(e.g===G.you&&e.a>=8)ui('heal',{gap:.5,vol:.7})},
   txt:e=>floatText(e,e.s,e.c),
   death:e=>{const v=views.get(e.g);if(!v)return;const c=v.kind==='h'?CLASSES[v.k].color:v.kind==='b'?BOSSES[v.k].color:S.NPCS[v.k].color;
-    burst(e,c,v.kind==='b'?120:40,v.kind==='b'?14:10,6,1);burst(e,TEAM_COL[v.t],30,8,5,.9);ringFx(e,TEAM_COL[v.t],.5,v.kind==='b'?12:5,.6);
+    burst(e,c,v.kind==='b'?120:40,v.kind==='b'?14:10,6,1);burst(e,TEAM_COL[v.t],30,8,5,.9);ringFx(e,TEAM_COL[v.t],.5,v.kind==='b'?12:5,.6);lightFx(e,c,v.kind==='b'?18:9,2.2,.7);flashFx(e,c,v.kind==='b'?9:3.6,.35);burnFx(e,c,v.kind==='b'?5:1.7);
     if(v.kind==='b'){columnFx(e,BOSSES[v.k].color);G.shake=1}if(e.g===G.you){G.shake=Math.max(G.shake,.8);screenFlash(1);buzz([90,50,140])}
     if(v.kind==='b')ui('bossDeath',{gap:.2});else if(e.g===G.you)ui('died');else sfx('death',e,{npc:v.kind==='n',gap:.04,vol:.9})},
   recap:e=>{if(e.only===G.you)showRecap(e)},
   // levels: a landing after a drop, a jump pad launch
-  land:e=>{burst(e,0x9fb2ff,10,4,1.5,.45,.15);ringFx(e,0x9fb2ff,.3,1.8,.35,.6);if(e.g===G.you)G.shake=Math.max(G.shake,.25);if(e.g===G.you)ui('land');else sfx('land',e,{gap:.08,vol:.7})},
+  land:e=>{views.get(e.g)?.model.hero?.play('land');burst(e,0x9fb2ff,10,4,1.5,.45,.15);ringFx(e,0x9fb2ff,.3,1.8,.35,.6);if(e.g===G.you)G.shake=Math.max(G.shake,.25);if(e.g===G.you)ui('land');else sfx('land',e,{gap:.08,vol:.7})},
   jump:e=>{const c=0x5dffd8;burst(e,c,26,4,9,.7,.3);ringFx(e,c,.3,2.6,.45);if(e.g===G.you)ui('jump');else sfx('jump',e,{gap:.05,vol:.7})},
   tp:e=>{const c=0x7df9ff,to={x:e.x,z:e.z};burst({x:e.x0,z:e.z0},c,24,5,5,.6,.3);ringFx({x:e.x0,z:e.z0},c,.3,2.5,.4);burst(to,c,30,5,6,.7,.4);ringFx(to,c,.3,3,.45);
     if(e.g===G.you)ui('warp',{vol:.8});else sfx('warp',to,{gap:.05,vol:.6})},
-  spawn:e=>{const v=views.get(e.g);if(!v)return;burst(e,TEAM_COL[v.t]??0xffffff,30,4,6,.8,.4);ringFx(e,TEAM_COL[v.t]??0xffffff,.4,3,.5);if(e.g===G.you)ui('spawn',{vol:.7})},
+  spawn:e=>{const v=views.get(e.g);if(!v)return;if(v.kind==='h'){v.model.drop=1;lightFx(e,TEAM_COL[v.t]??0xffffff,9,1.8,.6);columnFx(e,TEAM_COL[v.t]??0xffffff)}burst(e,TEAM_COL[v.t]??0xffffff,30,4,6,.8,.4);ringFx(e,TEAM_COL[v.t]??0xffffff,.4,3,.5);if(e.g===G.you)ui('spawn',{vol:.7})},
   feed:e=>{
     if(e.k==='kill'){feed(`${tag(e.a)} zničil ${tag(e.b)}`);if(e.b===G.you)banner('Zničen',`Dostal tě ${nameOf(e.a)}`,2,'var(--red)');
       else if(e.a===G.you){const v=views.get(e.b);if(v)floatText(v,'Zničen','info');ui('kill');buzz(35,100)}}
@@ -471,18 +483,18 @@ const EV={
     else if(e.k==='boss'){feed(`<span class="g">${esc(e.n)} poražen</span>`);banner(`${e.n} poražen`,e.a?`Rozhodující zásah: ${nameOf(e.a)}`:'',3,'var(--gold)');ui('relicMine',{dur:1.2})}
   },
   relicUp:()=>{ringFx({x:0,z:0},0xffc66d,.5,6,.8);columnFx({x:0,z:0},0xffc66d);banner('Relikvie se objevila','Střed arény · +1 bod a dočasná síla',2.4);ui('relicUp',{dur:1})},
-  atk:e=>{const v=views.get(e.i);if(!v)return;if(e.s===5){v.emote=null;sfx('evade',v,{key:e.i,gap:.05,vol:e.i===G.you?1:.55,k:v.k});return}v.attackAnim=1;v.model.hero?.play(e.s>=1?'cast':'atk');atkSound(e,v)},
+  atk:e=>{const v=views.get(e.i);if(!v)return;if(e.s===5){v.emote=null;sfx('evade',v,{key:e.i,gap:.05,vol:e.i===G.you?1:.55,k:v.k});return}v.attackAnim=1;v.model.hero?.play(e.s===3?'ult':e.s>=1?'cast':'atk');atkSound(e,v)},
   arc:e=>arcFx(e,e.f,e.c,e.r),
   slash:e=>slashFx(e,e.f,e.c,e.tl),
   ring:e=>ringFx(e,e.c,e.a,e.b,e.d),
   dome:e=>domeFx(e,e.c,e.r,e.d),
   beam:e=>beamFx(new V3(...e.a),new V3(...e.b),e.c,e.w,e.d),
-  bolt:e=>{const a=new V3(...e.a),b=new V3(...e.b);boltFx(a,b,e.c);burst({x:b.x,z:b.z},e.c,14,5,3,.4);sfx('bolt',{x:b.x,z:b.z},{gap:.08})},
+  bolt:e=>{const a=new V3(...e.a),b=new V3(...e.b);boltFx(a,b,e.c);lightFx(b,e.c,7,1.6,.3);burst({x:b.x,z:b.z},e.c,14,7,3,.4);sfx('bolt',{x:b.x,z:b.z},{gap:.08})},
   burst:e=>burst(e,e.c,e.n,e.s,e.u,e.l,e.y),
-  storm:e=>{columnFx(e,0xffd27a);ringFx(e,0xffb347,.5,3.4,.5);burst(e,0xffe0a0,26,9,6,.6,0);if(nearMe(e,8))G.shake=Math.max(G.shake,.35);sfx('zap',e,{gap:.06});sfx('boom',e,{s:.5,gap:.08,vol:.7})},
-  slam:e=>{const r=e.r||8;ringFx(e,0x5dffa8,.5,r,.7);ringFx(e,0xffffff,.5,r*.75,.5);discFx(e,0x5dffa8,r,.4);burst(e,0x8dffc0,60,14,5,.8,0);if(nearMe(e,r+4))G.shake=Math.max(G.shake,.6);sfx('boom',e,{s:r/6,gap:.08,range:60})},
-  blast:e=>{const r=e.r||4;ringFx(e,e.c,.4,r,.6);ringFx(e,0xffffff,.3,r*.7,.4);discFx(e,e.c,r,.45);burst(e,e.c,Math.min(120,20+r*8),r*1.6,5,.8,0);if(nearMe(e,r+3))G.shake=Math.max(G.shake,Math.min(1,.3+r/20));sfx('boom',e,{s:r/5,gap:.06,range:50})},
-  emp:e=>{const r=e.r||4.5;ringFx(e,0x6acbff,.4,r,.45);ringFx(e,0xc9a0ff,.4,r*.66,.35);burst(e,0x9fd8ff,30,8,3,.5,0);sfx('zap',e,{gap:.06})},
+  storm:e=>{columnFx(e,0xffd27a);ringFx(e,0xffb347,.5,3.4,.5);burst(e,0xffe0a0,26,9,6,.6,0);lightFx(e,0xffd27a,14,3,.5);flashFx(e,0xffd27a,4,.25);burnFx(e,0xffb347,2.6);if(nearMe(e,8))G.shake=Math.max(G.shake,.35);sfx('zap',e,{gap:.06});sfx('boom',e,{s:.5,gap:.08,vol:.7})},
+  slam:e=>{const r=e.r||8;ringFx(e,0x5dffa8,.5,r,.7);ringFx(e,0xffffff,.5,r*.75,.5);discFx(e,0x5dffa8,r,.4);burst(e,0x8dffc0,60,14,5,.8,0);lightFx(e,0x5dffa8,r*1.9,2.2,.6);burnFx(e,0x5dffa8,r*.6);if(nearMe(e,r+4))G.shake=Math.max(G.shake,.6);sfx('boom',e,{s:r/6,gap:.08,range:60})},
+  blast:e=>{const r=e.r||4;ringFx(e,e.c,.4,r,.6);ringFx(e,0xffffff,.3,r*.7,.4);discFx(e,e.c,r,.45);burst(e,e.c,Math.min(120,24+r*9),r*2.4,6,.7,.2);lightFx(e,e.c,r*2.2,2.4,.55);flashFx(e,e.c,r*1.15,.3);burnFx(e,e.c,r*.62);if(nearMe(e,r+3))G.shake=Math.max(G.shake,Math.min(1,.3+r/20));sfx('boom',e,{s:r/5,gap:.06,range:50})},
+  emp:e=>{const r=e.r||4.5;ringFx(e,0x6acbff,.4,r,.45);ringFx(e,0xc9a0ff,.4,r*.66,.35);burst(e,0x9fd8ff,30,8,3,.5,0);lightFx(e,0x6acbff,r*2,2,.4);flashFx(e,0x6acbff,r*.8,.22);sfx('zap',e,{gap:.06})},
   tele:e=>{teleFx(e);sfx('warn',e,{gap:.4,range:60})},
   rupture:e=>{ringFx(e,0xff9c5b,1,60,1.2);ringFx(e,0xff3355,1,40,.9);columnFx(e,0xff9c5b);burst(e,0xffb38a,150,22,8,1.2,1);G.shake=1;screenFlash(.9);ui('boom',{s:3,gap:0})},
   ban:e=>{banner(e.ti,e.sub||G.roster.get(e.i)?.n||'',e.d,e.col,e.i!=null?0:2);ui('warn',{gap:.5,vol:.8})},
@@ -934,7 +946,7 @@ $('#copyBtn').onclick=async()=>{const url=location.origin+location.pathname+'?ro
   setTimeout(()=>$('#copyBtn').textContent='Kopírovat pozvánku',2500)};
 
 // ---------- screens ----------
-function showOnly(id){for(const k of ['auth','hub','lobby','hud','end','pause'])$('#'+k).hidden=k!==id;$('#board').hidden=true;if(id!=='hub')setPreview(null);Social.screen(id);
+function showOnly(id){for(const k of ['auth','hub','lobby','hud','end','pause'])$('#'+k).hidden=k!==id;$('#board').hidden=true;if(id!=='hub')setPreview(null);if(id!=='end')setPodium(null);Social.screen(id);
   // an upright phone: suggest turning it, the first three matches only
   if(id==='hud'&&isTouch&&innerWidth<innerHeight){const n=store.get('portraitHint',0);if(n<3){store.set('portraitHint',n+1);setTimeout(()=>banner('Otoč telefon na šířku','Uvidíš dál do stran',2.6,'var(--cyan)',0),1500)}}}
 // ---------- spectating ----------
@@ -1008,6 +1020,14 @@ function scoreGraphHTML(m){
   return`<div class="sgraph"><h4>Skóre v čase</h4><svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Skóre v čase">${body}</svg>
     <div class="sgl"><small>${mm(0)}</small><small>${cv?`<span class="t0">▲ vůz blíž cíli modrých</span> · <span class="t1">▼ vůz blíž cíli rudých</span>`:`<span class="t0">${TEAM_NAME[0]}</span> · <span class="t1">${TEAM_NAME[1]}</span> · čára = cíl ${top}`}</small><small>${mm(t1)}</small></div></div>`;
 }
+// who stands on it: the winners; against machines your own team; after a draw the best of both
+function podium(m,w,pve,endless,myTeam){
+  const box=$('#podium'),won=endless?m.wave>=S.ENDLESS_WIN:pve?w===myTeam:w>=0,team=pve?myTeam:w>=0?w:null,score=u=>S.mvpScore(u,!pve);
+  const all=[...(m.stats||[])].sort((a,b)=>score(b)-score(a)),best=m.mvp||all[0]?.i,L=all.filter(u=>team==null||u.t===team).slice(0,3).map(u=>({...u,sk:G.roster.get(u.i)?.sk}));
+  box.hidden=!L.length;if(!L.length)return setPodium(null);
+  box.querySelector('div').innerHTML=[1,0,2].map(i=>L[i]?`<span class="t${L[i].t}">${L[i].i===best?'<i>MVP</i>':''}<b translate="no">${esc(L[i].n)}</b></span>`:'<span></span>').join('');
+  setPodium(box.querySelector('canvas'),L,won?'win':pve?'lose':null);
+}
 function showEnd(m){
   G.ended=true;mouseDown=false;touchAtk=false;
   const me=G.roster.get(G.you),myTeam=me?me.t:0,w=m.winner,pve=!MODES[m.mode||G.info.mode]?.pvp;
@@ -1020,6 +1040,7 @@ function showEnd(m){
   if(endless?m.wave>=S.ENDLESS_WIN:w===myTeam)buzz([40,40,40,40,120]);
   $('#endTable').innerHTML=boardHTML(m.stats);
   $('#endDebrief').innerHTML=scoreGraphHTML(m)+debriefHTML(m,pve);
+  podium(m,w,pve,endless,myTeam);
   const room=G.mode==='on'&&!G.solo;
   $('#endNote').textContent=room?'Za chvíli se všichni vrátíte do místnosti.':'';
   $('#againBtn').hidden=room;$('#menuBtn').textContent=room?'Opustit místnost':'Zpět do hubu';
@@ -1262,7 +1283,9 @@ function unitVisual(v,st,dt,t){
   if(M.armL){M.armL.rotation.x=-sw*.6;M.armR.rotation.x=sw*.6-v.attackAnim*1.5}
   if(M.legL){M.body.position.y=Math.abs(Math.sin(v.phase))*.06*amp;M.body.rotation.x=amp*.08}
   emoteAnim(v,M,sp);
-  if(M.hero)M.hero.update(dt,v.airY>1?0:sp,Math.atan2(v.vx,v.vz)-M.root.rotation.y,!!(st.fl&1));
+  if(M.hero)M.hero.update(dt,v.airY>1?0:sp,Math.atan2(v.vx,v.vz)-M.root.rotation.y,!!(st.fl&1),st.fl&262144||v.airY>1||M.drop>0?2:st.fl&128?1:0);
+  // a hero comes into the arena from above, down a beam in the colour of the team
+  if(M.drop!=null){M.drop=Math.max(0,M.drop-dt/.3);M.body.position.y=5*M.drop*M.drop;if(!M.drop){M.drop=null;M.hero?.play('land')}}
   M.anim?.(dt,t,sp,amp);
   if(M.fx)skinTrail(v,M.fx,sp,dt);
   if(M.drone){M.drone.position.set(Math.sin(t*2+v.id)*.85,2.3+Math.sin(t*3)*.12,Math.cos(t*2+v.id)*.85);M.drone.rotation.y=Math.sin(t*1.3)*.6;M.drone.rotation.z=Math.sin(t*2+v.id)*.12}
@@ -1303,7 +1326,27 @@ function setPreview(cv,k,sk){
   const ped=new THREE.Mesh(new THREE.CylinderGeometry(1,1.1,.15,40),new THREE.MeshStandardMaterial({color:0x121828,metalness:.7,roughness:.3}));ped.position.y=-.08;sc.add(ped);
   PV={cv,k,sk,r,sc,cam,m,env};
 }
-function drawPreview(dt,t){if(!PV)return;if(!PV.cv.isConnected){setPreview(null);return}
+// ---------- the podium on the end screen: up to three heroes of the winning team, the best one in the middle ----------
+let POD=null;
+function setPodium(cv,list,emote){
+  if(POD){POD.env.dispose();POD.r.dispose();POD.r.forceContextLoss?.();POD=null}
+  if(!cv||!list.length)return;
+  const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,2));r.toneMapping=THREE.ACESFilmicToneMapping;
+  const env=mapEnv(r,LOOKS.core,MAPS.core.theme),sc=new THREE.Scene();sc.environment=env;sc.add(new THREE.HemisphereLight(0xbfd3ff,0x202030,1.6));
+  for(const [c,k,x,y,z] of [[0xffffff,2.2,3,5,4],[0x8fb4ff,1.4,-4,2,-3]]){const l=new THREE.DirectionalLight(c,k);l.position.set(x,y,z);sc.add(l)}
+  const cam=new THREE.PerspectiveCamera(21,2.5,.1,60);cam.position.set(0,2.4,10.2);cam.lookAt(0,1.3,0);r.toneMappingExposure=1.4;cam.updateMatrixWorld();
+  const base=new THREE.MeshStandardMaterial({color:0x161d33,metalness:.7,roughness:.35});
+  const men=list.map((u,i)=>{const x=[0,-2.35,2.35][i],y=i?0:.34,m=buildHero(u.k,u.t,u.sk);m.ring.visible=m.meRing.visible=m.bubble.visible=m.halo.visible=m.stun.visible=false;m.root.position.set(x,y,i?-.35:.2);m.root.rotation.y=-x*.09;sc.add(m.root);
+    const h=y+.14,p=new THREE.Mesh(new THREE.CylinderGeometry(.92,1,h,6),base);p.position.set(x,y-h/2,m.root.position.z);sc.add(p);
+    const e=new THREE.Mesh(new THREE.TorusGeometry(.95,.022,6,6),new THREE.MeshBasicMaterial({color:HDR(TEAM_COL[u.t]??0xffc66d,1.7)}));e.rotation.set(Math.PI/2,0,Math.PI/6*1);e.position.set(x,y-.02,m.root.position.z);sc.add(e);return m});
+  POD={cv,r,sc,cam,env,men,emote,w:0};
+}
+function drawPodium(dt,t){
+  if(!POD)return;const w=POD.cv.clientWidth,h=POD.cv.clientHeight;if(!w||!h)return;
+  if(POD.w!==w*1e4+h){POD.w=w*1e4+h;POD.r.setSize(w,h,false);POD.cam.aspect=w/h;POD.cam.updateProjectionMatrix()}
+  POD.men.forEach((m,i)=>{if(m.hero){m.hero.emote=POD.emote;m.hero.update(dt)}if(m.drone)m.drone.position.set(Math.sin(t*1.2)*.75,2.15+Math.sin(t*2.4)*.06,-.5+Math.cos(t*1.2)*.2)});POD.r.render(POD.sc,POD.cam);
+}
+function drawPreview(dt,t){drawPodium(dt,t);if(!PV)return;if(!PV.cv.isConnected){setPreview(null);return}
   const w=PV.cv.clientWidth;if(w&&PV.cv.width!==Math.round(w*Math.min(devicePixelRatio,2)))PV.r.setSize(w,w,false);
   PV.m.root.rotation.y=PV.turn=(PV.turn??.5)+dt*.5;PV.m.anim?.(dt,t,0,0);
   // now and then the hero in the hub shows a move
@@ -1386,7 +1429,8 @@ function frame(now=performance.now()){
   if(flashT>0){flashT=Math.max(0,flashT-dt*2.5);$('#flash').style.opacity=flashT.toFixed(2)}
   for(const v of views.values())unitVisual(v,v.id===G.you&&G.mode==='on'&&G.last?G.last.um.get(v.id):sample(v.id,rt),dt,t);
   for(const m of projMeshes.values()){const s=m.userData.s,k=Math.max(-.1,(rt-s.at)/1000);m.position.set(s.x+s.vx*k,1.3+m.userData.h,s.z+s.vz*k);m.rotation.y=Math.atan2(s.vx,s.vz);
-    if(Math.random()<(hiQ?.7:.35)){_c.set(m.userData.c);parts.push({x:m.position.x,y:m.position.y,f:m.userData.h,z:m.position.z,vx:rnd(-.3,.3),vy:rnd(-.2,.2),vz:rnd(-.3,.3),l:.25,m:.25,r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
+    glowAt(m.position.x,m.position.y-.2,m.position.z,4.6*Math.min(1.6,m.scale.x),_c.set(m.userData.c),.75);
+    if(Math.random()<(hiQ?.7:.35)&&parts.length<PMAX){parts.push({x:m.position.x,y:m.position.y,f:m.userData.h,z:m.position.z,vx:rnd(-.3,.3),vy:rnd(-.2,.2),vz:rnd(-.3,.3),l:.25,m:.25,s:.15,r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
   for(const m of zoneMeshes.values()){m.material.opacity=.62*Math.min(1,m.userData.t)+.06*Math.sin(t*8);m.rotation.z+=dt*.6;
     if(Math.random()<.6){const a=rnd(0,6.28),r=rnd(0,3.5);burst({x:m.position.x+Math.cos(a)*r,z:m.position.z+Math.sin(a)*r},m.userData.c,1,.6,2.2,.7,0)}}
   updSignals(t);updFlagMeshes(t);updElimWall(dt,t);updCartMesh(dt,t);updBallMesh(dt,t);
@@ -1396,7 +1440,7 @@ function frame(now=performance.now()){
   if(G.last&&pointMeshes.length)for(const P of pointMeshes){const [o,pr]=G.last.pt[P.i]||[-1,0],c=o===0?TEAM_COL[0]:o===1?TEAM_COL[1]:0xffc66d;
     P.ring.material.color.copy(HDR(c,1.6));P.col.material.color.copy(HDR(c,.6));P.fill.scale.setScalar(Math.max(.05,Math.abs(pr)/100*4));P.fill.material.color.copy(HDR(pr<0?TEAM_COL[0]:TEAM_COL[1],.8))}
   const up=!!(G.last&&G.last.rl[0]&&S.arenaLike(G.info.mode));relicMesh.visible=up;
-  if(up){relicMesh.rotation.y+=dt*1.4;relicMesh.rotation.x=Math.sin(t*.9)*.18;relicMesh.position.y=1.6+gy(0,0)+Math.sin(t*2)*.15;relicLight.position.y=2.2+gy(0,0);relicLight.intensity=10+Math.sin(t*4)*3;if(Math.random()<.4)burst({x:0,z:0},0xffc66d,1,1.2,2,.8,1.2)}
+  if(up){relicMesh.rotation.y+=dt*1.4;relicMesh.rotation.x=Math.sin(t*.9)*.18;relicMesh.position.y=1.6+gy(0,0)+Math.sin(t*2)*.15;relicLight.position.y=2.2+gy(0,0);relicLight.intensity=10+Math.sin(t*4)*3;glowAt(0,relicMesh.position.y,0,8,_c.set(0xffc66d),1);if(Math.random()<.4)burst({x:0,z:0},0xffc66d,1,1.2,2,.8,1.2)}
   else relicLight.intensity=Math.max(0,relicLight.intensity-dt*20);
   G.shake=Cfg.get('shake')?Math.max(0,G.shake-dt*2.2):0;
   if(!$('#fps').hidden){fpsN++;fpsT+=dt;if(fpsT>=.5){$('#fps').textContent=`${Math.round(fpsN/fpsT)} FPS`;fpsN=0;fpsT=0}}
@@ -1407,9 +1451,10 @@ function frame(now=performance.now()){
     const sx=(Math.random()-.5)*G.shake*.9,sz=(Math.random()-.5)*G.shake*.9;
     camera.position.set(camPos.x+sx,26*far*boss,camPos.z+17*far*boss+sz);camera.lookAt(camPos.x+sx*.5,0,camPos.z-1+sz*.5)}
   ray.setFromCamera(ndc,camera);{const hit=LV&&arena?.solids.length?ray.intersectObjects(arena.solids,false)[0]:null;if(hit)mouseWorld.copy(hit.point);else ray.ray.intersectPlane(groundPlane,mouseWorld)}
-  updParts(dt);updFx(dt);updFloaters(dt);
+  updParts(dt);updFx(dt);updFloaters(dt);{const f=G.mode==='menu'?{x:0,z:0}:camPos;updLights(dt,f.x,f.z)}
   if(t-(G.spT||0)>1){G.spT=t;singlePass(scene)}
   composer.render();
+  fxLights.p.value[0].w=0; // the hero previews use the same materials, but stand elsewhere
   drawPreview(dt,t);
   drawHUD();
 }
