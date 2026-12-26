@@ -130,7 +130,8 @@ function burnFx(p,color,r){if(!hiQ||burns>=16)return;burns++;const m=new THREE.M
 function arcFx(p,face,color,range){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,swingMat(color,1.7));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,.7,p.z);g.rotation.y=face;m.scale.setScalar(range);lightFx({x:p.x+Math.sin(face)*range*.5,z:p.z+Math.cos(face)*range*.5},color,range*1.5,.9,.22);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=.8*(1-k)})}
 function slashFx(p,face,color,tilt){const g=new THREE.Group(),m=new THREE.Mesh(SECTOR_GEO,swingMat(color,2.4));m.rotation.x=-Math.PI/2;g.add(m);g.position.set(p.x,1.1,p.z);g.rotation.set(tilt,face,0);m.scale.setScalar(2.6);addFx(g,.22,(k,o)=>{o.children[0].material.opacity=1-k;o.rotation.y=face+k*.6*Math.sign(tilt||1)})}
 function teleFx(e){
-  const col=0xff3355;
+  // a blast that is on your side is drawn in the colour of your team, everything dangerous in red
+  const col=e.tm!=null&&e.tm===G.roster.get(G.you)?.t?TEAM_COL[e.tm]:0xff3355;
   if(e.sh==='c'){const g=new THREE.Group();g.position.set(e.x,.09,e.z);
     const edge=new THREE.Mesh(RING_GEO,fxMat(col,1.8));edge.rotation.x=-Math.PI/2;edge.scale.setScalar(e.r);
     const fill=new THREE.Mesh(DISC_GEO,fxMat(col,.9));fill.rotation.x=-Math.PI/2;g.add(edge,fill);
@@ -172,6 +173,8 @@ function ensureView(info){
   if(!v){
     const el=document.createElement('div');el.innerHTML=`<span class="n"></span><div class="hb"><i class="h"></i><i class="s"></i></div><em></em>`;$('#bars').appendChild(el);
     const model=info.kind==='b'?buildBoss(info.k):info.kind==='n'?buildNpc(info.k,info.t):buildHero(info.k,info.t,info.sk);singlePass(model.root);
+    // in a match the figure is a little bigger than in the menu, so it reads well from the camera above; its reach stays the same
+    if(info.kind==='h'){model.body.scale.setScalar(1.26);model.height=2.75;model.halo.position.y=3.1;model.stun.position.y=2.85;model.bubble.scale.setScalar(1.12)}
     scene.add(model.root);
     v={id:info.i,k:info.k,t:info.t,sk:info.sk,kind:info.kind,model,bar:{el,n:el.querySelector('.n'),h:el.querySelector('.h'),s:el.querySelector('.s'),em:el.querySelector('em')},
       phase:0,attackAnim:0,flash:0,x:0,z:0,f:0,vx:0,vz:0,h:info.mh,s:0,fl:0,dead:false,hid:false,placed:false};
@@ -263,9 +266,38 @@ function chevronTex(col){const c=document.createElement('canvas');c.width=c.heig
   for(const o of [10,34]){x.beginPath();x.moveTo(o,14);x.lineTo(o+16,32);x.lineTo(o,50);x.stroke()}
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
 // joins the parts of nested groups into one mesh per material
+// Reactor cells: a tank of raw energy between three clamps. It hovers and turns, shakes when shot, flickers when it is about
+// to blow and grows back on its base.
+const CELL_CORE=new THREE.OctahedronGeometry(.34,0),CELL_TANK=new THREE.CapsuleGeometry(.42,.62,6,18),CELL_BASE=new THREE.CylinderGeometry(.78,.98,.24,6),CELL_TOP=new THREE.CylinderGeometry(.34,.5,.2,6),CELL_CLAMP=new THREE.BoxGeometry(.13,1.5,.2),CELL_HOOP=new THREE.TorusGeometry(.62,.045,6,30);
+for(const q of [CELL_CORE,CELL_TANK,CELL_BASE,CELL_TOP,CELL_CLAMP,CELL_HOOP])q.userData.shared=true;
+function buildCells(map){
+  const col=S.CELL_KIND[map.cellKind]?.color??0xf2ff5a,metal=new THREE.MeshStandardMaterial({color:0x8b96b2,metalness:.5,roughness:.4}),hull=new THREE.MeshStandardMaterial({color:0x4a546c,metalness:.45,roughness:.5});
+  (map.cells||[]).forEach(([x,z],i)=>{const g=new THREE.Group();g.position.set(x,gy(x,z),z);
+    const part=(geo,mat,y,px=0,pz=0)=>{const o=new THREE.Mesh(geo,mat);o.position.set(px,y,pz);o.castShadow=o.receiveShadow=true;return o};
+    const still=new THREE.Group();still.add(part(CELL_BASE,hull,.12));
+    for(let q=0;q<3;q++){const a=q*Math.PI*2/3,c=part(CELL_CLAMP,metal,.8,Math.sin(a)*.72,Math.cos(a)*.72);c.rotation.set(-.16,a,0,'YXZ');still.add(c)}
+    const rim=new THREE.Mesh(RING_GEO,fxMat(col,1.5));rim.rotation.x=-Math.PI/2;rim.position.y=.05;rim.scale.setScalar(1.35);
+    const range=new THREE.Mesh(RING_GEO,fxMat(col,.8));range.rotation.x=-Math.PI/2;range.position.y=.06;range.scale.setScalar(S.CELL.r);
+    const tank=new THREE.Group(),glass=new THREE.Mesh(CELL_TANK,shellMat(col,2)),core=new THREE.Mesh(CELL_CORE,new THREE.MeshBasicMaterial({color:HDR(col,2.4)})),hoop=new THREE.Mesh(CELL_HOOP,new THREE.MeshBasicMaterial({color:HDR(col,1.7)}));
+    core.scale.y=1.5;hoop.rotation.x=Math.PI/2;tank.add(glass,core,hoop,part(CELL_TOP,metal,.82),part(CELL_TOP,metal,-.72));tank.position.y=1.15;
+    g.add(still,rim,range,tank);scene.add(g);trapMeshes.push({g,cell:i,col,x,z,rim,range,tank,core,hoop,glass,k:1,hit:0})});
+}
+function updCell(T,dt,t){
+  const cl=G.last?.cl,v=cl?cl[T.cell]:null;T.g.visible=v!=null;if(v==null)return;
+  const ready=v>=100,fuse=v<0,hurt=ready?1-(v-100)/10:0;T.hit=Math.max(0,T.hit-dt*4);
+  T.k+=((ready||fuse?1:.12)-T.k)*Math.min(1,dt*(ready||fuse?5:14));const p=fuse?.5+.5*Math.sin(t*42):.5+.5*Math.sin(t*(3+hurt*14)+T.x);
+  const sh=fuse?.09:T.hit*.12;T.tank.position.set((Math.random()-.5)*sh,1.15+Math.sin(t*1.7+T.x)*.06,(Math.random()-.5)*sh);T.tank.scale.setScalar(T.k*(fuse?1.08+.14*p:1+T.hit*.12));
+  T.tank.rotation.y+=dt*(fuse?9:.8+hurt*4);T.core.rotation.y-=dt*2.4;T.hoop.position.y=Math.sin(t*2.1+T.x)*.42;
+  T.core.material.color.copy(HDR(fuse&&p>.5?0xffffff:T.col,fuse?3.4:1.7+.7*p+hurt*1.2));T.rim.material.opacity=ready||fuse?.55+.35*p:.18;
+  // the reach of the blast shows while somebody is shooting at the cell
+  T.range.visible=ready&&hurt>0;T.range.material.opacity=.35+.3*p;
+  if(ready||fuse){glowAt(T.x,1.3+T.g.position.y,T.z,fuse?7:3.6,_c.set(T.col),fuse?1.6:.55+.2*p);if(Math.random()<dt*(fuse?40:1.6+hurt*14))burst({x:T.x+rnd(-.4,.4),z:T.z+rnd(-.4,.4)},T.col,1,1.2,2.2,.6,1.2)}
+}
+const cellAt=e=>trapMeshes.find(T=>T.cell!=null&&Math.abs(T.x-e.x)<.1&&Math.abs(T.z-e.z)<.1);
 function mergeGroups(g){g.updateMatrixWorld(true);const inv=g.matrixWorld.clone().invert(),all=[];for(const c of [...g.children])if(c.isGroup){c.traverse(o=>{if(o.isMesh)all.push(o)});g.remove(c)}
   const h=new THREE.Group();for(const o of all){const m=new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);h.add(o);m.decompose(o.position,o.quaternion,o.scale)}mergeStatic(h);g.add(h)}
 function buildTraps(map){
+  buildCells(map);
   const dark=new THREE.MeshStandardMaterial({color:0x3a4152,metalness:.7,roughness:.45});
   for(const V of map.vents||[]){const g=new THREE.Group();g.position.set(V.x,0,V.z);
     const plate=partGroup('vent',0xff8a3d,0x7a2c08);plate.scale.set(V.r,1,V.r);
@@ -285,7 +317,7 @@ function buildTraps(map){
 }
 function updTraps(dt,t){
   for(const T of trapMeshes){
-    if(T.tex){T.tex.offset.x-=T.spd*dt;continue}if(!T.V)continue;
+    if(T.tex){T.tex.offset.x-=T.spd*dt;continue}if(T.cell!=null){updCell(T,dt,t);continue}if(!T.V)continue;
     const st=S.ventState(T.V,sweepT),on=st===2;
     T.ring.material.opacity=on?1:st===1?.55+.45*Math.sin(t*22):.35;T.grate.material.opacity=on?.9:st===1?.6:.25;
     T.fire.visible=T.core.visible=on;T.light.intensity=on?10:st===1?4:0;
@@ -388,7 +420,9 @@ function ingest(s){
   if(G.mode==='on')reconcile(s);
   syncMap(projMeshes,s.p,([id,x,z,vx,vz,c,sz,h])=>{const m=new THREE.Mesh(PROJ_GEO,projMat(c));m.scale.setScalar(sz||1);m.userData.c=c;m.userData.h=h||0;return m},
     (m,[id,x,z,vx,vz])=>{m.userData.s={x,z,vx,vz,at:s.recv}});
-  syncMap(zoneMeshes,s.zn,([id,x,z,r,t,team,c])=>{const m=new THREE.Mesh(AREA_GEO,zoneMat(c||0x5dff8a,1.3));m.scale.setScalar(r);m.rotation.x=-Math.PI/2;m.position.set(x,.07+gy(x,z),z);m.userData.c=c||0x5dff8a;return m},(m,row)=>{m.userData.t=row[4]});
+  syncMap(zoneMeshes,s.zn,([id,x,z,r,t,team,c])=>{const m=new THREE.Mesh(AREA_GEO,zoneMat(c||0x5dff8a,1.3));m.scale.setScalar(r);m.rotation.x=-Math.PI/2;m.position.set(x,.07+gy(x,z),z);m.userData.c=c||0x5dff8a;
+    // the outline says whose area it is
+    const o=new THREE.Mesh(RING_GEO,fxMat(TEAM_COL[team]??0xffffff,1.7));o.scale.setScalar(1.04);o.position.z=.02;m.add(o);return m},(m,row)=>{m.userData.t=row[4]});
   syncMap(beamMeshes,s.bm,()=>{const g=new THREE.Group(),core=new THREE.Mesh(BOX_Z,addMat(0x6acbff,2.6)),glow=new THREE.Mesh(BOX_Z,addMat(0x6acbff,.8));g.add(core,glow);g.userData={core,glow};return g},
     (g,[id,x,z,a,len,warm])=>{g.position.set(x,1.3,z);g.rotation.y=a;const {core,glow}=g.userData;
       core.scale.set(warm?.06:.35,warm?.06:.35,len);glow.scale.set(warm?.2:1.1,warm?.2:1.1,len);core.material.color.copy(HDR(warm?0xff3355:0x9fe8ff,warm?1.6:3));glow.material.color.copy(HDR(warm?0xff3355:0x6acbff,.6))});
@@ -493,8 +527,10 @@ const EV={
   burst:e=>burst(e,e.c,e.n,e.s,e.u,e.l,e.y),
   storm:e=>{columnFx(e,0xffd27a);ringFx(e,0xffb347,.5,3.4,.5);burst(e,0xffe0a0,26,9,6,.6,0);lightFx(e,0xffd27a,14,3,.5);flashFx(e,0xffd27a,4,.25);burnFx(e,0xffb347,2.6);if(nearMe(e,8))G.shake=Math.max(G.shake,.35);sfx('zap',e,{gap:.06});sfx('boom',e,{s:.5,gap:.08,vol:.7})},
   slam:e=>{const r=e.r||8;ringFx(e,0x5dffa8,.5,r,.7);ringFx(e,0xffffff,.5,r*.75,.5);discFx(e,0x5dffa8,r,.4);burst(e,0x8dffc0,60,14,5,.8,0);lightFx(e,0x5dffa8,r*1.9,2.2,.6);burnFx(e,0x5dffa8,r*.6);if(nearMe(e,r+4))G.shake=Math.max(G.shake,.6);sfx('boom',e,{s:r/6,gap:.08,range:60})},
-  blast:e=>{const r=e.r||4;ringFx(e,e.c,.4,r,.6);ringFx(e,0xffffff,.3,r*.7,.4);discFx(e,e.c,r,.45);burst(e,e.c,Math.min(120,24+r*9),r*2.4,6,.7,.2);lightFx(e,e.c,r*2.2,2.4,.55);flashFx(e,e.c,r*1.15,.3);burnFx(e,e.c,r*.62);if(nearMe(e,r+3))G.shake=Math.max(G.shake,Math.min(1,.3+r/20));sfx('boom',e,{s:r/5,gap:.06,range:50})},
+  blast:e=>{const r=e.r||4;ringFx(e,e.c,.4,r,.6);ringFx(e,0xffffff,.3,r*.7,.4);discFx(e,e.c,r,.45);burst(e,e.c,Math.min(120,24+r*9),r*2.4,6,.7,.2);lightFx(e,e.c,r*2.2,2.4,.55);flashFx(e,e.c,r*1.15,.3);burnFx(e,e.c,r*.62);if(e.k){domeFx(e,e.c,r*.6,.32);if(e.k==='volt')for(let i=0;i<5;i++){const a=rnd(0,6.28);boltFx(new V3(e.x,1.2,e.z),new V3(e.x+Math.cos(a)*r*.9,.3,e.z+Math.sin(a)*r*.9),e.c)}else if(e.k==='ice')burst(e,0xffffff,30,7,2,1.1,.6);else columnFx(e,e.c);sfx(e.k==='volt'?'bolt':'zap',e,{gap:.06,vol:.7})}if(nearMe(e,r+3))G.shake=Math.max(G.shake,Math.min(1,.3+r/20));sfx('boom',e,{s:r/5,gap:.06,range:50})},
   emp:e=>{const r=e.r||4.5;ringFx(e,0x6acbff,.4,r,.45);ringFx(e,0xc9a0ff,.4,r*.66,.35);burst(e,0x9fd8ff,30,8,3,.5,0);lightFx(e,0x6acbff,r*2,2,.4);flashFx(e,0x6acbff,r*.8,.22);sfx('zap',e,{gap:.06})},
+  cell:e=>{const T=cellAt(e);if(T)T.hit=1;burst(e,T?.col??0xffffff,8,5,3,.35,1.2);flashFx(e,T?.col??0xffffff,1,.14);sfx('hit',e,{gap:.05,vol:.7})},
+  cellUp:e=>{const c=cellAt(e)?.col??0xffffff;ringFx(e,c,.3,1.6,.5);burst(e,c,16,2,4,.6,.3);lightFx(e,c,5,1.2,.4)},
   tele:e=>{teleFx(e);sfx('warn',e,{gap:.4,range:60})},
   rupture:e=>{ringFx(e,0xff9c5b,1,60,1.2);ringFx(e,0xff3355,1,40,.9);columnFx(e,0xff9c5b);burst(e,0xffb38a,150,22,8,1.2,1);G.shake=1;screenFlash(.9);ui('boom',{s:3,gap:0})},
   ban:e=>{banner(e.ti,e.sub||G.roster.get(e.i)?.n||'',e.d,e.col,e.i!=null?0:2);ui('warn',{gap:.5,vol:.8})},
@@ -568,6 +604,7 @@ function camFocus(){
 // touch aim: the nearest enemy within shooting range, led by its movement the way bots lead (a moving target is missed otherwise)
 function autoAim(){const me=myPos(),mine=G.roster.get(G.you),B=mine&&CLASSES[mine.k]?.basic;let best=null,bd=Math.max(20,(B?.range||0)+1);
   for(const v of views.values()){if(!mine||v.t===mine.t||v.dead||v.hid)continue;const d=Math.hypot(v.x-me.x,v.z-me.z);if(d<bd){bd=d;best=v}}
+  if(best&&G.last?.cl){const T=trapMeshes.find(T=>T.cell!=null&&G.last.cl[T.cell]>=100&&Math.hypot(T.x-best.x,T.z-best.z)<S.CELL.r-.6&&Math.hypot(T.x-me.x,T.z-me.z)<(B?.range||0));if(T)return{x:T.x,z:T.z}}
   const f=views.get(G.you)?.f||0;if(!best)return {x:me.x+Math.sin(f)*6,z:me.z+Math.cos(f)*6};
   const lead=B?.speed?Math.min(.8,bd/B.speed):0;return {x:best.x+(best.vx||0)*lead,z:best.z+(best.vz||0)*lead}}
 const aimPoint=()=>isTouch?autoAim():{x:mouseWorld.x,z:mouseWorld.z};
@@ -657,6 +694,7 @@ const TUT_STEPS=[
   {k:'attack',ti:'Útok',tx:()=>isTouch?'Tlačítkem Útok zaútoč na cvičný dron. Míří se samo na nejbližšího soupeře.':'Miř <kbd>myší</kbd> a <kbd>levým tlačítkem</kbd> znič cvičný dron.'},
   {k:'skills',ti:'Schopnosti',tx:()=>`Použij všechny tři schopnosti ${isTouch?'tlačítky vpravo':kbd('q','e','r')}. Stojí energii (fialový pruh) a pak se chvíli nabíjejí.`},
   {k:'ult',ti:'Ultimátka',tx:()=>`Ultimátka se nabíjí bojem. Teď ji máš nabitou: odpal ji ${isTouch?'zlatým tlačítkem':'klávesou '+kbd('ult')}.`},
+  {k:'cell',ti:'Reaktorový článek',tx:()=>isTouch?'Dojdi blíž k článku u dronu a zaútoč: když u něj stojí soupeř, míří se na článek samo. Výbuch zraní jen soupeře.':'Párkrát zaútoč na článek u dronu. Vybuchne a zraní soupeře kolem, tobě ani spoluhráčům neublíží.'},
   {k:'tactic',ti:'Taktická akce',tx:()=>`Taktická akce nestojí energii. Výchozí je Úhyb: rychlý skok s krátkou nezranitelností. Použij ji ${isTouch?'modrým tlačítkem':'klávesou '+kbd('tac')}. Navíc máš vždy po ruce úskok ${isTouch?'(fialové tlačítko)':kbd('evade')} s krátkým čekáním, jiný pro každé povolání.`},
   {k:'base',ti:'Základna',tx:()=>'Jsi zraněný. Vrať se na svou základnu (modrý kruh na okraji arény): léčí a dobíjí energii.'},
   {k:'relic',ti:'Relikvie',tx:()=>'Ve středu arény se objevila relikvie. Seber ji: týmu dá bod a tobě na 20 s sílu podle povolání.'}
@@ -686,6 +724,7 @@ function tutNext(){
   if(k==='attack')T.drones=[S.addTrainingNpc(M,'drone',me.x+Math.sign(-base.x||1)*9,me.z,.5,.15)];
   if(k==='skills'){me.energy=100;T.drones=[-5,0,5].map(dz=>S.addTrainingNpc(M,'drone',me.x+Math.sign(-base.x||1)*8,me.z+dz,1.5,.15))}
   if(k==='ult'){me.ult=100;if(!T.drones.some(d=>!d.dead))T.drones=[S.addTrainingNpc(M,'drone',me.x+Math.sign(-base.x||1)*7,me.z,1,.15)]}
+  if(k==='cell'){for(const d of M.units)if(d.kind==='npc')d.remove=true;const c=M.cells.reduce((a,b)=>Math.hypot(a.x-me.x,a.z-me.z)<Math.hypot(b.x-me.x,b.z-me.z)?a:b);c.t=0;c.hp=S.CELL.hp;const d=S.addTrainingNpc(M,'drone',c.x+Math.sign(c.x-me.x||1)*1.8,c.z+1,1.5,.1);d.hold={x:d.x,z:d.z};T.drones=[d];T.boom=false;tutMarker(c.x,c.z)}
   if(k==='base'){for(const d of M.units)if(d.kind==='npc')d.remove=true;me.hp=Math.round(me.maxHp*.35);tutMarker(base.x,base.z)}
   if(k==='relic'){M.relic.state='wait';M.relic.t=.4;tutMarker(0,0)}
   tutUI();
@@ -707,6 +746,7 @@ function tutTick(ev){
   if(k==='attack')done=T.drones.every(d=>d.dead||d.remove||!G.M.units.includes(d));
   if(k==='skills'){const n=[0,1,2].filter(i=>T.used.has(i)).length;if(n!==T.shown){T.shown=n;tutUI()}done=n>=3;if(me.energy<30)me.energy=60}
   if(k==='ult')done=T.used.has(3);
+  if(k==='cell'){for(const e of ev)if(e.t==='blast'&&e.k)T.boom=true;done=T.boom;for(const d of T.drones)if(!d.dead&&d.hold&&!done){d.x=d.hold.x;d.z=d.hold.z}}
   if(k==='tactic')done=T.used.has(4);
   if(k==='base')done=me.hp>=me.maxHp*.95;
   if(k==='relic')done=me.relics>0;
@@ -732,7 +772,7 @@ function tutFinish(){
 const RANGE_START={x:-6,z:0},RANGE_SPOTS=[{x:3,z:-5},{x:5,z:0},{x:3,z:5}],RANGE_ORBIT={x:8,z:0,r:5,w:.6},DPS_WIN=5;
 function startRange(o){
   G.lastOpts=null;G.mode='off';G.paused=false;G.tut=null;clearWorld();
-  const M=S.createMatch({mode:'arena',map:'core',diff:'normal'});M.timeLeft=1e9;M.countdown=.6;M.relic.state='off';
+  const M=S.createMatch({mode:'arena',map:'core',diff:'normal'});M.timeLeft=1e9;M.countdown=.6;M.relic.state='off';M.cells=[]; // no cells here: they would spoil the damage meter
   const prof=Hub.profile(),load=prof?S.computeLoadout(prof,o.cls):null;
   const me=S.addUnit(M,o.cls,0,'human',o.name||'Ty',load);S.startMatch(M);me.x=RANGE_START.x;me.z=RANGE_START.z;
   const targets=[...RANGE_SPOTS,{x:RANGE_ORBIT.x+RANGE_ORBIT.r,z:0}].map(p=>{const d=S.addTrainingNpc(M,'dummy',p.x,p.z,20,0);d.home=p;return d});
@@ -1144,6 +1184,7 @@ function drawHUD(){
     for(const o of [-6,0,6]){const px=cx2+ax*o,pz=cz2+az*o;mg.beginPath();mg.moveTo(toM(px-ax*1.5-az*1.5),toM(pz-az*1.5+ax*1.5));mg.lineTo(toM(px),toM(pz));mg.lineTo(toM(px-ax*1.5+az*1.5),toM(pz-az*1.5-ax*1.5));mg.stroke()}}
   for(const V of map.vents||[]){const st=S.ventState(V,sweepT);mg.beginPath();mg.arc(toM(V.x),toM(V.z),Math.max(2.5,V.r*sc),0,Math.PI*2);
     if(st===2){mg.fillStyle='rgba(255,106,26,.9)';mg.fill()}else{mg.strokeStyle=st===1?'#ffb347':'rgba(255,138,61,.45)';mg.lineWidth=2;mg.stroke()}}
+  if(s.cl)(map.cells||[]).forEach(([x,z],i)=>{const v=s.cl[i],c='#'+S.CELL_KIND[map.cellKind].color.toString(16).padStart(6,'0');mg.save();mg.translate(toM(x),toM(z));mg.rotate(Math.PI/4);mg.globalAlpha=v>=100||v<0?1:.35;if(v>=100||v<0){mg.fillStyle=c;mg.fillRect(-4,-4,8,8)}else{mg.strokeStyle=c;mg.lineWidth=1.5;mg.strokeRect(-3,-3,6,6)}mg.restore()});
   for(const W of map.sweepers||[]){const P=S.sweepPose(W,sweepT),dx=Math.cos(P.a)*W.len,dz=Math.sin(P.a)*W.len;mg.strokeStyle='#7dffb0';mg.lineWidth=3;mg.beginPath();mg.moveTo(toM(P.x-dx),toM(P.z-dz));mg.lineTo(toM(P.x+dx),toM(P.z+dz));mg.stroke()}
   map.bases.forEach((b,i)=>{mg.globalAlpha=.25;mg.fillStyle=teamHex(i);mg.beginPath();mg.arc(toM(b.x),toM(b.z),4*sc,0,Math.PI*2);mg.fill();mg.globalAlpha=1});
   mg.fillStyle='rgba(255,106,26,.45)';for(const h of map.hazards){mg.beginPath();mg.arc(toM(h.x),toM(h.z),h.r*sc,0,Math.PI*2);mg.fill()}
@@ -1190,7 +1231,29 @@ function onSignal(e){
     if(v.t===G.roster.get(G.you)?.t)feed(`${tag(e.u)}: ${S2.name}`);Snd.play('msg',null,{ui:true,vol:.5,gap:.3});
   }
 }
+// Off-screen objectives: the relic, stolen or dropped relics, the cart, the ball. An arrow at the edge of the screen points there.
+const arrows=new Map();
+function objectives(){
+  const s=G.last,m=G.info?.mode,out=[];if(!s||s.st!=='play'||!inGame()||G.paused)return out;const my=G.roster.get(G.you)?.t??0;
+  if(s.rl[0]&&S.arenaLike(m))out.push(['relic',0,0,'#ffc66d','Relikvie']);
+  if(cartMesh&&s.cv)out.push(['cart',cartMesh.g.position.x,cartMesh.g.position.z,'#ffc66d','Vůz']);
+  if(ballMesh&&s.bl&&s.bl[0]!==2&&s.bl[3]!==G.you)out.push(['ball',ballMesh.x,ballMesh.z,s.bl[0]===1?teamHex(G.roster.get(s.bl[3])?.t??0):'#ffc66d','Relikvie']);
+  if(s.fg)s.fg.forEach((f,team)=>{if(f[0]===0||f[3]===G.you)return;const v=f[0]===1?views.get(f[3]):null;if(v?.hid)return;out.push(['flag'+team,v?v.x:f[1],v?v.z:f[2],teamHex(team),team===my?'Vaše relikvie':'Jejich relikvie'])});
+  return out;
+}
+function updArrows(){
+  const seen=new Set(),W=innerWidth,H=innerHeight,small=W<900||H<520,mx=small?44:64,top=small?74:120,bot=small?92:150;
+  for(const [id,x,z,col,name] of objectives()){
+    const p=toScreen({x,z},gy(x,z)+1);let dx=p.x-W/2,dy=p.y-H/2;if(p.off){dx=-dx;dy=-dy}
+    if(!p.off&&p.x>20&&p.x<W-20&&p.y>50&&p.y<H-40)continue;seen.add(id);
+    let a=arrows.get(id);if(!a){a=document.createElement('div');a.className='arr';a.innerHTML='<i></i><span></span>';$('#floaters').appendChild(a);arrows.set(id,a)}
+    const k=Math.min((W/2-mx)/Math.abs(dx||1),((dy<0?H/2-top:H/2-bot))/Math.abs(dy||1));
+    a.style.color=col;const me=myPos(),d=Math.round(Math.hypot(x-me.x,z-me.z)),tx=`${name} · ${d} m`;if(a.lastChild.textContent!==tx)a.lastChild.textContent=tx;
+    a.style.transform=`translate(${W/2+dx*k}px,${H/2+dy*k}px) translate(-50%,-50%)`;a.firstChild.style.transform=`rotate(${Math.atan2(dy,dx)}rad)`}
+  for(const [id,a] of arrows)if(!seen.has(id)){a.remove();arrows.delete(id)}
+}
 function updSignals(t){
+  updArrows();
   const now=performance.now();
   pingMarks=pingMarks.filter(p=>{if(now>p.until){scene.remove(p.g);p.g.traverse(o=>o.material&&o.material.dispose());return false}
     if(p.tg){const v=views.get(p.tg);if(v&&!v.dead){p.x=v.x;p.z=v.z;p.g.position.set(v.x,.12+(v.gy||0),v.z)}}
@@ -1431,7 +1494,7 @@ function frame(now=performance.now()){
   for(const m of projMeshes.values()){const s=m.userData.s,k=Math.max(-.1,(rt-s.at)/1000);m.position.set(s.x+s.vx*k,1.3+m.userData.h,s.z+s.vz*k);m.rotation.y=Math.atan2(s.vx,s.vz);
     glowAt(m.position.x,m.position.y-.2,m.position.z,4.6*Math.min(1.6,m.scale.x),_c.set(m.userData.c),.75);
     if(Math.random()<(hiQ?.7:.35)&&parts.length<PMAX){parts.push({x:m.position.x,y:m.position.y,f:m.userData.h,z:m.position.z,vx:rnd(-.3,.3),vy:rnd(-.2,.2),vz:rnd(-.3,.3),l:.25,m:.25,s:.15,r:_c.r*2,g:_c.g*2,b:_c.b*2})}}
-  for(const m of zoneMeshes.values()){m.material.opacity=.62*Math.min(1,m.userData.t)+.06*Math.sin(t*8);m.rotation.z+=dt*.6;
+  for(const m of zoneMeshes.values()){m.material.opacity=.62*Math.min(1,m.userData.t)+.06*Math.sin(t*8);m.rotation.z+=dt*.6;if(m.children[0])m.children[0].material.opacity=.9*Math.min(1,m.userData.t*2);
     if(Math.random()<.6){const a=rnd(0,6.28),r=rnd(0,3.5);burst({x:m.position.x+Math.cos(a)*r,z:m.position.z+Math.sin(a)*r},m.userData.c,1,.6,2.2,.7,0)}}
   updSignals(t);updFlagMeshes(t);updElimWall(dt,t);updCartMesh(dt,t);updBallMesh(dt,t);
   if(tutMark){tutMark.children[0].scale.setScalar(2.4+Math.sin(t*4)*.25);tutMark.children[1].material.opacity=.5+.3*Math.sin(t*6)}

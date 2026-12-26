@@ -27,7 +27,7 @@ function mesh(p,g,m,x=0,y=0,z=0){const me=new THREE.Mesh(g,m);me.position.set(x,
 function common(root,K,team,scale,radius){
   const lie=(geo,mat,y,s)=>{const o=new THREE.Mesh(geo,mat);o.rotation.x=-Math.PI/2;o.position.y=y;o.scale.setScalar(s);root.add(o);return o};
   const floorGlow=(c,k,op=1)=>{const q=new THREE.MeshBasicMaterial({color:HDR(c,k),vertexColors:true,transparent:true,opacity:op,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});K.mats.push(q);return q};
-  lie(DISC_GEO,new THREE.MeshBasicMaterial({color:0,map:spotTex(),transparent:true,opacity:.6,depthWrite:false}),.03,radius*1.7);
+  lie(DISC_GEO,new THREE.MeshBasicMaterial({color:0,map:spotTex(),transparent:true,opacity:.6,depthWrite:false}),.03,radius*2.3);
   const ring=lie(FX_GEO.ring,floorGlow(TEAM_COL[team]??0xffffff,2),.05,radius*1.5);
   const meRing=lie(new THREE.RingGeometry(radius*1.72,radius*1.84,4,1,0,Math.PI*2),K.tglow,.05,1);meRing.geometry.dispose();
   // your own hero: four gold brackets around the feet

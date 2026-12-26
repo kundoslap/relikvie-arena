@@ -1,6 +1,6 @@
 // Relikvie Aréna — authoritative simulation. Runs on the server and, for offline matches, in the browser.
 // Pure logic: no rendering. Visual effects leave the simulation as events in M.events.
-import {CLASSES,CLASS_KEYS,MAPS,MODES,NPCS,BOSSES,BOSS_KEYS,ENDLESS_MODS,ECHO_MODS,TACTICS,BOT_TACTIC,rollItem,skillDef,MASTERY,masteryKey,BURN,POISON_HEAL,MASTERY_BASIC,MUTATORS,mutatorsOfWeek,arenaLike,EVADES,SECONDARY,heightAt,depthAt,cliffAt,onPeak,LEVEL_STEP,LEVEL_EDGE,LEVEL_DMG,LEVEL_RANGE,PEAK,STORM} from './data.js';
+import {CLASSES,CLASS_KEYS,MAPS,MODES,NPCS,BOSSES,BOSS_KEYS,ENDLESS_MODS,ECHO_MODS,TACTICS,BOT_TACTIC,rollItem,skillDef,MASTERY,masteryKey,BURN,POISON_HEAL,MASTERY_BASIC,MUTATORS,mutatorsOfWeek,arenaLike,EVADES,SECONDARY,heightAt,depthAt,cliffAt,onPeak,LEVEL_STEP,LEVEL_EDGE,LEVEL_DMG,LEVEL_RANGE,PEAK,STORM,CELL,CELL_KIND} from './data.js';
 export * from './data.js';
 
 export const MATCH_TIME=360, RELIC_EVERY=40, TICK=1/30, TEAM_SIZE=3;
@@ -33,6 +33,7 @@ export function createMatch(o={}){
   const mode=MODES[o.mode]?o.mode:'arena',D=o.win>0&&MODES[mode].pvp&&!MODES[mode].fixedWin?{...MODES[mode],win:o.win|0}:MODES[mode];
   const mapKey=MAPS[o.map]&&D.maps.includes(o.map)?o.map:D.maps[0],map=MAPS[mapKey];
   return{mode,D,mapKey,map,units:[],log:[],bossKeys:[],projs:[],zones:[],timers:[],events:[],beams:[],rings:[],loot:[],danger:[],
+    cells:(map.cells||[]).map(([x,z])=>({x,z,hp:CELL.hp,t:0,own:-1,hurt:-9,h:heightAt(map,x,z)})),
     score:[0,0],time:0,timeLeft:D.waves?1e9:o.time>0?o.time:D.time||MATCH_TIME,countdown:3,state:'countdown',custom:!!o.custom,
     elim:D.rounds?{n:1,state:'fight',t:0,t0:-1,r:map.r}:null,
     relic:{state:arenaLike(mode)?'wait':'off',t:20},
@@ -299,6 +300,8 @@ function updProjs(M,dt){
     if(p.life<=0)end=true;
     if(!o.noHit){
       for(const [x,z,r] of M.map.pillars)if(Math.hypot(p.x-x,p.z-z)<r){end=true;break}
+      // a shot damages a reactor cell on its way and flies on
+      if(!end&&p.src?.kind==='hero')for(const c of M.cells)if(!p.hit.has(c)&&Math.hypot(p.x-c.x,p.z-c.z)<CELL.rad+.25*p.size&&Math.abs(c.h-p.h)<1.2){p.hit.add(c);hitCell(M,c,o.dmg,p.src)}
       if(!end&&M.map.levels&&cliffAt(M.map,p.h,p.x,p.z))end=true;
       if(!end)for(const e of M.units){if(e.team===p.team||e.dead||p.hit.has(e))continue;
         const q=posAt(M,e,p.lag);
@@ -306,6 +309,40 @@ function updProjs(M,dt){
     }
     if(end){fx(M,{t:'burst',x:r2(p.x),z:r2(p.z),y:1.3,c:o.color,n:8,s:4,u:2,l:.3});o.onEnd&&o.onEnd({x:p.x,z:p.z});M.projs.splice(i,1)}
   }
+}
+// ---------- reactor cells (see CELL in data.js) ----------
+const sameLevel=(M,a,b)=>!M.map.levels||Math.abs(heightAt(M.map,a.x,a.z)-heightAt(M.map,b.x,b.z))<1.2;
+const cellReady=c=>c.t<=0&&c.own<0;
+function hitCell(M,c,dmg,src){
+  if(!cellReady(c)||M.state!=='play')return;
+  c.hp-=Math.max(12,dmg||0);c.hurt=M.time;fx(M,{t:'cell',x:c.x,z:c.z});
+  if(c.hp<=0)armCell(M,c,src);
+}
+function armCell(M,c,src){
+  c.own=src.team;tele(M,{sh:'c',x:c.x,z:c.z,r:CELL.r,tm:src.team},CELL.fuse,()=>blowCell(M,c,src));M.danger.at(-1).team=src.team;
+}
+function blowCell(M,c,src){
+  const kind=M.map.cellKind,color=CELL_KIND[kind].color;c.own=-1;c.t=CELL.back;c.hp=CELL.hp;
+  if(M.state!=='play')return;
+  fx(M,{t:'blast',x:c.x,z:c.z,r:CELL.r,c:color,k:kind});
+  for(const e of near(M.units.filter(e=>e.team!==src.team&&!e.dead&&sameLevel(M,e,c)),c,CELL.r)){
+    if(pillarBlocked(M.map,c,e,0))continue;const boss=e.kind==='boss';
+    if(!damage(M,e,CELL.dmg*(boss?CELL.boss:1),src,{color})||e.dead)continue;
+    if(kind==='fire')burn(e,src,BURN.wave);else if(kind==='ice'||boss)chill(e,CELL.slow);else e.st.stun=Math.max(e.st.stun,CELL.stun);
+    if(boss)continue;const dx=e.x-c.x,dz=e.z-c.z,l=Math.hypot(dx,dz)||1;e.x+=dx/l*CELL.kb;e.z+=dz/l*CELL.kb;e.kbT=M.time;collide(e,M.map)}
+  M.zones.push({id:M.nextId++,x:c.x,z:c.z,r:CELL.fieldR,t:CELL.field,acc:0,dps:CELL_KIND[kind].dps,slow:CELL_KIND[kind].slow,src,team:src.team,color});
+  // one cell sets off another
+  for(const o of M.cells)if(o!==c&&cellReady(o)&&d2(o,c)<CELL.r+CELL.rad)armCell(M,o,src);
+}
+function updCells(M,dt){
+  for(const c of M.cells){
+    if(c.t>0){c.t-=dt;if(c.t<=0){c.t=0;fx(M,{t:'cellUp',x:c.x,z:c.z})}}
+    else if(c.own<0&&c.hp<CELL.hp&&M.time-c.hurt>CELL.heal)c.hp=CELL.hp}
+}
+// a cell worth shooting for unit u: ready, in reach and in sight, with the target t standing in its blast
+export function cellNear(M,u,t){
+  const B=u.C.basic;if(!B||!M.cells.length)return null;
+  return M.cells.find(c=>cellReady(c)&&d2(t,c)<CELL.r-.6&&d2(u,c)<B.range&&sameLevel(M,u,c)&&!pillarBlocked(M.map,u,c,.1))||null;
 }
 function updZones(M,dt){
   for(let i=M.zones.length-1;i>=0;i--){const z=M.zones[i];z.t-=dt;z.acc+=dt;
@@ -349,6 +386,7 @@ function basic(M,u,pt){
     for(const e of foes(M,u)){const q=posAt(M,e,lag),dx=q.x-u.x,dz=q.z-u.z,d=Math.hypot(dx,dz);
       if(d<B.range+e.radius+(u.radius-.7)&&(dx*dir.x+dz*dir.z)/(d||1)>.55){damage(M,e,B.dmg*mul,u,{color:col});razor(e);basicHit(M,u,e);hit=true}}
     if(hit&&u.clsKey==='guardian')addShield(u,4,u);
+    if(u.kind==='hero')for(const c of M.cells){const dx=c.x-u.x,dz=c.z-u.z,d=Math.hypot(dx,dz);if(d<B.range+CELL.rad&&(dx*dir.x+dz*dir.z)/(d||1)>.55&&sameLevel(M,u,c))hitCell(M,c,B.dmg*mul,u)}
   }else if(u.key==='voice'){
     for(const a of [-.18,0,.18]){const ca=Math.cos(a),sa=Math.sin(a);shoot(M,u,{x:dir.x*ca-dir.z*sa,z:dir.x*sa+dir.z*ca},{dmg:B.dmg*mul,speed:B.speed,range:B.range,color:col,size:B.size})}
   }else{
@@ -1098,7 +1136,7 @@ function botUpdate(M,u,dt){
   moveUnit(M,u,wx,wz,dt);
   const play=M.state==='play';
   // evade out of a warned area (boss telegraphs, blasts), more reliably on higher difficulty
-  if(thinkNow&&play&&!(u.ecd>0)&&!u.dash){const g=M.danger.find(g=>g.own!==u&&d2(u,g)<g.r+.5);
+  if(thinkNow&&play&&!(u.ecd>0)&&!u.dash){const g=M.danger.find(g=>g.own!==u&&g.team!==u.team&&d2(u,g)<g.r+.5);
     const will=Math.random()<({easy:.25,normal:.5,hard:.8}[M.diffKey]??.5);
     if(g&&will){let ex=u.x-g.x,ez=u.z-g.z;if(Math.hypot(ex,ez)<.5){ex=Math.cos(u.face);ez=-Math.sin(u.face)}evade(M,u,{x:ex,z:ez})}
     // in a fight: with little health and an enemy close, evade away; the Strážce bashes in to reach a shooter out of reach
@@ -1108,12 +1146,16 @@ function botUpdate(M,u,dt){
   if(t){
     const B=u.C.basic,lead=B.speed?d/B.speed:0;
     const aim={x:t.x+t.vx*lead+ai.err.x,z:t.z+t.vz*lead+ai.err.z};
+    // an enemy next to a reactor cell: a good bot shoots the cell
+    if(thinkNow)ai.cell=u.kind==='hero'&&Math.random()<diff.skill*.8?cellNear(M,u,t):null;
+    const cell=ai.cell&&cellReady(ai.cell)&&d2(t,ai.cell)<CELL.r?ai.cell:null;if(cell){aim.x=cell.x;aim.z=cell.z}
     u.aimX=aim.x;u.aimZ=aim.z;
-    if(seen&&d<B.range+(B.type==='melee'?t.radius:0)&&play)basic(M,u,aim);
+    if(cell&&d2(u,cell)<B.range+(B.type==='melee'?CELL.rad:0)&&play)basic(M,u,aim);
+    else if(seen&&d<B.range+(B.type==='melee'?t.radius:0)&&play)basic(M,u,aim);
     else if(!u.dash)u.face=Math.atan2(t.x-u.x,t.z-u.z);
-    if(thinkNow&&Math.random()<diff.skill&&play)botSkills(M,u,t,d,aim,seen);
+    if(thinkNow&&!cell&&Math.random()<diff.skill&&play)botSkills(M,u,t,d,aim,seen);
     // sekundární útok: in its range and in sight
-    if(thinkNow&&play&&seen&&!(u.scd>0)&&u.kind==='hero'&&Math.random()<diff.skill&&d<({striker:24,guardian:3.8,technician:17,pyro:5,cryo:18,hook:9}[u.clsKey]||0))cast(M,u,6,aim);
+    if(thinkNow&&play&&seen&&!(u.scd>0)&&u.kind==='hero'&&Math.random()<diff.skill&&!cell&&d<({striker:24,guardian:3.8,technician:17,pyro:5,cryo:18,hook:9}[u.clsKey]||0))cast(M,u,6,aim);
     if(thinkNow&&play&&u.tcd<=0)botTactic(M,u,t,d);
   }else{
     if(!u.dash&&u.vx*u.vx+u.vz*u.vz>.5)u.face=Math.atan2(u.vx,u.vz);
@@ -1619,7 +1661,7 @@ export function step(M,dt=TICK){
     updStatus(M,u,dt);if(u.dead)continue;
     if(u.ctrl==='bot')botUpdate(M,u,dt);else if(u.ctrl==='human')humanUpdate(M,u,dt);else if(u.ctrl==='npc')npcUpdate(M,u,dt);else bossUpdate(M,u,dt);
   }
-  separate(M);if(M.map.portals)updPortals(M,dt);if(M.map.levels)updLevels(M,dt);if(M.map.storm)updStorm(M,dt);recordHist(M);updProjs(M,dt);updZones(M,dt);updRings(M,dt);updBeams(M,dt);updRelic(M,dt);updLoot(M,dt);
+  separate(M);if(M.map.portals)updPortals(M,dt);if(M.map.levels)updLevels(M,dt);if(M.map.storm)updStorm(M,dt);recordHist(M);updProjs(M,dt);updZones(M,dt);updRings(M,dt);updBeams(M,dt);updCells(M,dt);updRelic(M,dt);updLoot(M,dt);
   if(M.mode==='control')updPoints(M,dt);
   if(M.cart)updCart(M,dt);
   if(M.ball)updBall(M,dt);
@@ -1655,6 +1697,7 @@ export function snapshotFor(M,uid,events){
     zn:M.zones.map(z=>[z.id,r2(z.x),r2(z.z),z.r,r2(z.t),z.team,z.color]),
     bm:M.beams.map(b=>[b.id,r2(b.x),r2(b.z),r2(b.a),b.len,b.warm>0?1:0]),
     rg:M.rings.map(g=>[g.id,r2(g.x),r2(g.z),r2(g.r),g.color]),
+    cl:M.cells.length?M.cells.map(c=>c.own>=0?-1-c.own:c.t>0?Math.ceil(c.t):100+Math.ceil(c.hp/CELL.hp*10)):null,
     lt:M.loot.filter(L=>L.owner===uid).map(L=>[L.id,r2(L.x),r2(L.z),L.item.r]),
     me:me?{i:me.id,e:Math.floor(me.energy),u:Math.floor(me.ult),c:me.cds.map(c=>Math.round(c*10)/10),am:me.ambush>0?1:0,rt:Math.ceil(me.st.relic),q:me.lastSeq,
       x:me.x,z:me.z,vx:me.vx,vz:me.vz,ss:[me.st.slow,me.st.stun,me.st.cloak],spd:r2(speedOf(me)),bag:me.bag.length,sk:me.prof.skills,dr:me.drive?.n||0,tc:[me.tactic,Math.round(me.tcd*10)/10],ev:Math.round((me.ecd||0)*10)/10,sc:Math.round((me.scd||0)*10)/10,nn:me.st.nanite?me.st.nanite.hits:0}:null,

@@ -93,6 +93,13 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zj',title:'Reaktorové články',items:[
+    'Na všech mapách stojí čtyři reaktorové články. Pár zásahů a článek vybuchne: soupeře kolem zraní a odhodí, tobě ani tvému týmu neublíží.',
+    'Ohnivé články soupeře zapálí, ledové zpomalí a elektrické omráčí. Na místě výbuchu zůstane na 4 sekundy pole, které zraňuje soupeře. Nový článek naroste za 20 sekund.',
+    'Boti články také umějí využít, čím těžší, tím častěji. Kruh výbuchu je v barvě týmu, který článek odpálil. Před červeným uteč.',
+    'Hrdinové jsou v zápase větší a světlejší a stojí v tmavším stínu. Mapy Rezavá kovárna a Překladiště mají chladnější podlahu, takže postavy nesplývají.',
+    'Když je relikvie, vůz nebo míč mimo obrazovku, ukáže k nim šipka na kraji i se vzdáleností.',
+    'Plochy na zemi mají obrys v barvě týmu, kterému patří. Výcvik má nový krok s článkem.']},
   {id:'2026-12zi',title:'Světla, jiskry a nové podlahy',items:[
     'Střely, výbuchy, blesky, relikvie i laserová ramena teď osvětlují podlahu, sloupy a hrdiny kolem sebe.',
     'Podlahy arén mají vlastní plán: lesklé cesty mezi základnami a středem, malované čáry, šipky a výstražné pruhy u okraje. Sloupy, lávové jámy a brány vrhají na zem barevné světlo.',
@@ -1063,6 +1070,22 @@ export const MAPS={
     hazards:[],bases:[{x:-30,z:0},{x:30,z:0}],points:[{x:0,z:0},{x:0,z:-25},{x:0,z:25}],bossAt:{x:0,z:16},
     theme:{floor:0x090c18,gridA:[.25,.75,1],gridB:[1,.3,.7],accent:0x5dffd8,fog:0x04060c,sky:[0x04060c,0x0c1a36],pillar:'hex',amb:'motes',ambColor:0x7fffe0,rim:0x5dffd8,skyline:[0x5dffd8,0x3fb8ff,0xff3f8e,0xffc66d]}}
 };
+// Reactor cells: unstable tanks that anyone can shoot. A cell takes CELL.hp damage from hits of heroes, then glows for `fuse` s
+// and blows up: enemies of the hero who set it off, within `r` m, lose `dmg` HP and are thrown `kb` m away. A new one comes
+// after `back` s. Two pairs on every map, symmetric through the centre (found by nastroje/clanky.mjs). The kind says what else happens:
+// fire burns, ice slows, volt stuns.
+// Where it blew up a field of the same kind stays for `field` s: it belongs to the team that set the cell off and closes the way
+// for the other one (dps, and the ice slows).
+export const CELL={hp:28,rad:.85,r:4.6,fuse:.5,back:20,dmg:45,kb:2,boss:2.5,slow:1.6,stun:.45,heal:4,field:4,fieldR:3.6};
+export const CELL_KIND={fire:{color:0xff7a2a,dps:16},ice:{color:0x9feaff,dps:8,slow:true},volt:{color:0xf2ff5a,dps:13}};
+for(const [k,[kind,cells]] of Object.entries({
+  core:['volt',[[9,0],[-9,0],[6,-17],[-6,17]]],forge:['fire',[[5,-7.5],[-5,7.5],[15,10],[-15,-10]]],
+  archive:['ice',[[9,0],[-9,0],[6,-17],[-6,17]]],sanctum:['fire',[[0,9],[0,-9],[16.5,-9.5],[-16.5,9.5]]],
+  observ:['volt',[[7.5,-5],[-7.5,5],[10,15],[-10,-15]]],bastion:['volt',[[0,11],[0,-11],[14.5,-18],[-14.5,18]]],
+  pitch:['volt',[[7,-8.5],[-7,8.5],[24,-9],[-24,9]]],harbor:['ice',[[5,-10],[-5,10],[21.5,-8],[-21.5,8]]],
+  yard:['fire',[[13,0],[-13,0],[9.5,-16],[-9.5,16]]],refinery:['fire',[[7.5,-5.5],[-7.5,5.5],[15,10],[-15,-10]]],
+  ice:['ice',[[10,-4.5],[-10,4.5],[21.5,7.5],[-21.5,-7.5]]],storm:['volt',[[9,0],[-9,0],[6,-17],[-6,17]]],
+  citadel:['ice',[[0,9],[0,-9],[18,0],[-18,0]]]}))Object.assign(MAPS[k],{cellKind:kind,cells});
 export const MAP_KEYS=Object.keys(MAPS);
 // ---------- heights (maps with levels) ----------
 // Everything stays on the 2D plane; a point's height comes from the map. A unit cannot step up more than LEVEL_STEP

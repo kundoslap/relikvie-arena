@@ -50,11 +50,11 @@ export class Pipeline{
 // ---------- looks of the maps ----------
 // style: what the floor is made of; base: its colour; key: colour of the main light; hz: glow of the horizon and of the city below
 export const LOOKS={
-  core:{style:'hex',base:0x5a6684,key:0xe4ecff,hz:0x3f68d8},forge:{style:'plates',base:0x7a5644,key:0xffd9b4,hz:0xd2521c},
+  core:{style:'hex',base:0x5a6684,key:0xe4ecff,hz:0x3f68d8},forge:{style:'plates',base:0x5e4c50,key:0xffd9b4,hz:0xd2521c},
   archive:{style:'ice',base:0x466478,key:0xeaf8ff,hz:0x4fa0dc},sanctum:{style:'stone',base:0x74485a,key:0xffd8dc,hz:0xc02850},
   observ:{style:'hex',base:0x5d5290,key:0xece6ff,hz:0x6a50e0},bastion:{style:'stone',base:0x566090,key:0xe6eaff,hz:0x5468d8},
   pitch:{style:'plates',base:0x357a6c,key:0xe4fff4,hz:0x24b48c},harbor:{style:'plates',base:0x44708e,key:0xe0f4ff,hz:0x2090d0},
-  yard:{style:'plates',base:0x7a6a5a,key:0xffe6c4,hz:0xc87c28},refinery:{style:'plates',base:0x4c7258,key:0xf0ffe0,hz:0x5cb43c},
+  yard:{style:'plates',base:0x4e5068,key:0xffe6c4,hz:0xc87c28},refinery:{style:'plates',base:0x4c7258,key:0xf0ffe0,hz:0x5cb43c},
   ice:{style:'ice',base:0x4a6e82,key:0xf0fbff,hz:0x60c0f0},storm:{style:'plates',base:0x5a5e80,key:0xfff2d0,hz:0x8c7cd8},
   citadel:{style:'hex',base:0x406a7e,key:0xe0fcff,hz:0x2cb0b0}};
 
@@ -286,7 +286,7 @@ export function armorLight(m,color,k,pat){
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));totalEmissiveRadiance*=.22+1.9*fr*fr+.8*vColor.g;}')
       .replace('#include <aomap_fragment>',`#include <aomap_fragment>
         {float o=vColor.r*vColor.r*(1.-.6*seam);reflectedLight.indirectSpecular*=o;reflectedLight.indirectDiffuse*=mix(.55,1.,vColor.r);}`)
-      .replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.4)*(.35+.65*vColor.r);}\n${LIT_ADD}#include <opaque_fragment>`)};
+      .replace('#include <opaque_fragment>',`{float fr=1.-saturate(dot(normal,normalize(vViewPosition)));outgoingLight+=uRim*pow(fr,3.)*(.35+.65*vColor.r)*1.1+diffuseColor.rgb*(.09+.1*smoothstep(.6,1.9,vB.y))*vColor.r;}\n${LIT_ADD}#include <opaque_fragment>`)};
   if(detailOn)m.defines={...m.defines,DETAIL:1};m.customProgramCacheKey=()=>'armor';return m;
 }
 
