@@ -93,6 +93,13 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zl',title:'Plynulejší hra a boj o body',items:[
+    'Hra kreslí snímek asi o čtvrtinu až třetinu rychleji a vypadá stejně. Nejvíc to poznáš na notebooku.',
+    'Automatické rozlišení teď pomůže i hodně pomalým zařízením. Když nižší rozlišení nepomáhá, vrátí se zpět. Vypneš ho v Nastavení → Grafika.',
+    'V Nastavení → Grafika vidíš, na které grafické kartě hra běží, a jak ve Windows přepnout na výkonnější.',
+    'Ovládnutí: boti si body rozdělí, brání je a bojují přímo na nich. Dřív jen obíhali prázdné body.',
+    'Ovládnutí a Konvoj relikvie: na bodu a u vozu platí tvé vlastní štíty z poloviny, štíty od spoluhráčů celé.',
+    'Bot Kryonik dává štít včas a Kryominou lépe trefuje soupeře na bodu a u vozu.']},
   {id:'2026-12zk',title:'Opravený konec zápasu',items:[
     'Hra se už na konci druhého a dalšího zápasu nezasekne. Výsledky se ukážou vždy.',
     'Okno s výsledky má pevnou velikost a nezvětšuje se. Posouvá se jen jeho obsah a tlačítka Hrát znovu a Zpět do hubu jsou pořád vidět.',

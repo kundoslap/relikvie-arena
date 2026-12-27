@@ -15,7 +15,9 @@ export class Pipeline{
   constructor(renderer,scene,camera,hiQ){
     this.r=renderer;this.scene=scene;this.camera=camera;this.bloom=true;this.strength=hiQ?.62:.5;this.levels=hiQ?6:5;this.pr=renderer.getPixelRatio();
     const o={type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter};
-    this.rt=new THREE.WebGLRenderTarget(1,1,{...o,samples:hiQ&&this.pr<1.5?4:2});this.mips=Array.from({length:this.levels},()=>new THREE.WebGLRenderTarget(1,1,{...o,depthBuffer:false}));
+    // half the memory of the usual 16-bit colours, which matters most on graphics built into the processor; the picture has no alpha anyway
+    const small=renderer.extensions.has('EXT_color_buffer_float'),pack=t=>{if(small){t.texture.format='RGB';t.texture.internalFormat='R11F_G11F_B10F'}return t};
+    this.samples=hiQ&&this.pr<1.5?4:2;this.rt=pack(new THREE.WebGLRenderTarget(1,1,{...o,samples:this.samples}));this.mips=Array.from({length:this.levels},()=>pack(new THREE.WebGLRenderTarget(1,1,{...o,depthBuffer:false})));
     this.down=quadMat({t:{value:null},px:{value:new THREE.Vector2()},first:{value:1}},`uniform sampler2D t;uniform vec2 px;uniform float first;varying vec2 vUv;
       vec3 s(float x,float y){return min(texture2D(t,vUv+vec2(x,y)*px).rgb,vec3(24.));}
       vec3 k(vec3 c){return c/(1.+max(c.r,max(c.g,c.b))*first);}
@@ -35,6 +37,8 @@ export class Pipeline{
     this.q=new FullScreenQuad(this.fin);
   }
   setPixelRatio(p){this.pr=p}
+  // smoothing of edges: at most n samples per point
+  setSamples(n){n=Math.min(n,this.samples);if(this.rt.samples!==n){this.rt.samples=n;this.rt.dispose()}}
   setSize(w,h){w=Math.max(1,Math.round(w*this.pr));h=Math.max(1,Math.round(h*this.pr));this.rt.setSize(w,h);for(const m of this.mips){w=Math.max(1,w>>1);h=Math.max(1,h>>1);m.setSize(w,h)}}
   pass(mat,target,clear=true){this.q.material=mat;this.r.setRenderTarget(target);const a=this.r.autoClear;this.r.autoClear=clear;this.q.render(this.r);this.r.autoClear=a}
   render(){
@@ -123,6 +127,17 @@ export function surface(style,hiQ){
 let spot=null;
 export function spotTex(){if(spot)return spot;const [c,g]=canvas(128),r=g.createRadialGradient(64,64,0,64,64,64);for(const [o,a] of [[0,1],[.45,.82],[.7,.4],[.88,.1],[1,0]])r.addColorStop(o,`rgba(255,255,255,${a})`);g.fillStyle=r;g.fillRect(0,0,128,128);spot=new THREE.CanvasTexture(c);spot.userData={shared:true};return spot}
 
+// ---------- cheaper soft shadows ----------
+// The soft filter of three.js reads the shadow map 16 times for every point. Most points are wholly lit or wholly in shadow, which the four
+// corners and the middle of the filter already tell; only the points on the edge of a shadow need all 16.
+{const K=THREE.ShaderChunk,k='shadowmap_pars_fragment',from='uv -= f * texelSize;',s=K[k],i=s.indexOf(from,s.indexOf('SHADOWMAP_TYPE_PCF_SOFT )')),j=s.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )',i);
+  if(i>0&&j>i)K[k]=s.slice(0,i+from.length)+`
+    float s0=texture2DCompare(shadowMap,uv+vec2(-dx,-dy),shadowCoord.z)+texture2DCompare(shadowMap,uv+vec2(2.*dx,-dy),shadowCoord.z)+texture2DCompare(shadowMap,uv+vec2(-dx,2.*dy),shadowCoord.z)+texture2DCompare(shadowMap,uv+vec2(2.*dx,2.*dy),shadowCoord.z)+texture2DCompare(shadowMap,uv,shadowCoord.z);
+    if(s0<.5)shadow=0.;else if(s0>4.5)shadow=1.;else{`+s.slice(i+from.length,j)+'}\n'+s.slice(j)}
+
+// A lamp that does not reach a point adds nothing to it, so its reflections need not be worked out. Without this every lamp of the map
+// costs the same everywhere (seven of them were 2 to 2.6 ms of a frame on a graphics card built into the processor).
+{const K=THREE.ShaderChunk,s=K.lights_fragment_begin,i=s.indexOf('getPointLightInfo('),j=s.indexOf('RE_Direct(',i);if(i>0&&j>i)K.lights_fragment_begin=s.slice(0,j)+'if(directLight.visible)'+s.slice(j)}
 // ---------- moving lights ----------
 // Shots, blasts and relics light up the floor, the pillars and the heroes around them. Real lights would make three.js
 // rebuild every shader whenever their number changes, so these are a short list the client fills each frame, brightest first.
@@ -180,13 +195,17 @@ export function floorPaint(map,E,hiQ,cols,accent){
 // running light in the joints, and the painted rings (edge, middle, bases) drawn in the same material.
 const NOISE=`float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
   float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}`;
+// the same kind of noise read from a small picture of random numbers: one read instead of four hashes, for shaders that cover the whole screen
+const NOISE_TEX=(()=>{const a=new Uint8Array(65536);let s=20261226;for(let i=0;i<65536;i++){s=(s*1664525+1013904223)>>>0;a[i]=s>>>24}
+  const t=new THREE.DataTexture(a,256,256,THREE.RedFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;return t})();
+const NOISE_T=`uniform sampler2D uN;float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture2D(uN,(i+f+.5)/256.).r;}`;
 const WPOS=(s,v='vWp')=>{s.vertexShader=`varying vec3 ${v};\n`+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>\n${v}=(modelMatrix*vec4(transformed,1.)).xyz;`)};
 export function floorMaterial(L,T,map,hiQ,u){
   const S=surface(L.style,hiQ),ice=L.style==='ice',m=new THREE.MeshStandardMaterial({color:L.base,map:S.map,normalMap:hiQ?S.normalMap:null,roughnessMap:S.pack,roughness:ice?1.3:1.45,metalness:.05,envMapIntensity:ice?.8:.6,normalScale:new THREE.Vector2(.9,.9)});
   const col=a=>new THREE.Vector3(...a);
-  Object.assign(u,{uT:{value:0},uR:{value:map.r},uF:{value:map.field?1:0},cA:{value:col(T.gridA)},cB:{value:col(T.gridB)},acc:{value:new THREE.Color(T.accent)},b0:{value:new THREE.Vector2(map.bases[0].x,map.bases[0].z)},b1:{value:new THREE.Vector2(map.bases[1].x,map.bases[1].z)},t0:{value:new THREE.Color()},t1:{value:new THREE.Color()},uE:{value:1},uPaint:{value:null},uGlow:{value:null}});
+  Object.assign(u,{uT:{value:0},uR:{value:map.r},uF:{value:map.field?1:0},cA:{value:col(T.gridA)},cB:{value:col(T.gridB)},acc:{value:new THREE.Color(T.accent)},b0:{value:new THREE.Vector2(map.bases[0].x,map.bases[0].z)},b1:{value:new THREE.Vector2(map.bases[1].x,map.bases[1].z)},t0:{value:new THREE.Color()},t1:{value:new THREE.Color()},uE:{value:1},uPaint:{value:null},uGlow:{value:null},uN:{value:NOISE_TEX}});
   m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);litUse(s);WPOS(s);
-    s.fragmentShader=`varying vec3 vWp;${LIT()}uniform sampler2D uPaint,uGlow;uniform float uE,uT,uR,uF;uniform vec3 cA,cB,acc,t0,t1;uniform vec2 b0,b1;${NOISE}
+    s.fragmentShader=`varying vec3 vWp;${LIT()}uniform sampler2D uPaint,uGlow;uniform float uE,uT,uR,uF;uniform vec3 cA,cB,acc,t0,t1;uniform vec2 b0,b1;${NOISE_T}
       float band(float d,float w){float a=fwidth(d);return 1.-smoothstep(w-a,w+a,abs(d));}
       vec3 pad(vec2 p,vec2 b,vec3 c){float d=length(p-b),f=smoothstep(4.05,3.95,d);vec2 q=p-b;float a=atan(q.y,q.x),seg=step(.12,fract(a/6.2832*12.+uT*.03));
         return c*(f*(.05+.3*pow(d/4.,5.))+band(d-4.,.07)*1.5+band(d-3.45,.05)*.5*seg+exp(-max(0.,d-4.)*.9)*step(4.,d)*.14);}
@@ -195,7 +214,7 @@ export function floorMaterial(L,T,map,hiQ,u){
         float big=vn(vWp.xz*.075)*.6+vn(vWp.xz*.21+7.)*.4,rr=length(vWp.xz),sd=smoothstep(-24.,24.,vWp.x);
         diffuseColor.rgb*=mix(.62,1.24,big)*mix(1.,.6,smoothstep(uR*.55,uR,rr)*(1.-uF));
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*(mix(cA,cB,sd)*.9+.35),.12);
-        vec2 fuv=vec2(.5+vWp.x/(2.*uE),.5-vWp.z/(2.*uE));vec3 pt=texture2D(uPaint,fuv).rgb;float road=pt.g,paint=pt.r*smoothstep(.18,.55,vn(vWp.xz*2.3)*.55+vn(vWp.xz*7.)*.45);
+        vec2 fuv=vec2(.5+vWp.x/(2.*uE),.5-vWp.z/(2.*uE));vec3 pt=texture2D(uPaint,fuv).rgb;float road=pt.g,paint=pt.r>.004?pt.r*smoothstep(.18,.55,vn(vWp.xz*2.3)*.55+vn(vWp.xz*7.)*.45):0.;
         diffuseColor.rgb*=mix(1.12,.5,road);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.62),mix(cA,cB,sd),.35),paint*.42);`)
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*mix(1.,'+(ice?'.95':'.62')+',road)+paint*.2,.05,1.);')
       .replace('#include <opaque_fragment>',LIT_ADD+'#include <opaque_fragment>')
@@ -393,12 +412,13 @@ const abyssF=`uniform vec3 hz,fogc,acc;uniform float uT;varying vec3 vW;${NOISE}
 // the sky, the city around the arena (one draw call) and its streets far below, so the arena floats above it
 export function surroundings(L,T,R,rnd){
   const g=new THREE.Group(),hz=new THREE.Color(L.hz),fogc=new THREE.Color(T.fog),upd=[];
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(230,32,20),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{c0:{value:new THREE.Color(T.sky[0])},c1:{value:new THREE.Color(T.sky[1])},hz:{value:hz}},vertexShader:skyV,fragmentShader:skyF}));sky.renderOrder=-2;g.add(sky);
-  const uA={hz:{value:hz},fogc:{value:fogc},acc:{value:new THREE.Color(T.accent)},uT:{value:0}},ab=new THREE.Mesh(new THREE.CircleGeometry(200,64),new THREE.ShaderMaterial({uniforms:uA,vertexShader:skyV,fragmentShader:abyssF}));ab.rotation.x=-Math.PI/2;ab.position.y=-24;g.add(ab);upd.push((dt,t)=>uA.uT.value=t);
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(230,32,20),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{c0:{value:new THREE.Color(T.sky[0])},c1:{value:new THREE.Color(T.sky[1])},hz:{value:hz}},vertexShader:skyV,fragmentShader:skyF}));sky.renderOrder=9;g.add(sky); // the sky, the streets and the city come last: what the arena covers then costs nothing
+
+  const uA={hz:{value:hz},fogc:{value:fogc},acc:{value:new THREE.Color(T.accent)},uT:{value:0}},ab=new THREE.Mesh(new THREE.CircleGeometry(200,64),new THREE.ShaderMaterial({uniforms:uA,vertexShader:skyV,fragmentShader:abyssF}));ab.rotation.x=-Math.PI/2;ab.position.y=-24;ab.renderOrder=8;g.add(ab);upd.push((dt,t)=>uA.uT.value=t);
   const N=150,geo=new THREE.BoxGeometry(1,1,1),im=new THREE.InstancedMesh(geo,new THREE.ShaderMaterial({uniforms:{hz:{value:hz},fogc:{value:fogc}},vertexShader:cityV,fragmentShader:cityF}),N),M=new THREE.Matrix4(),q=new THREE.Quaternion(),Y=new THREE.Vector3(0,1,0),c=new THREE.Color(),tint=[];
   for(let i=0;i<N;i++){const near=i<56,a=i/(near?56:N-56)*Math.PI*2+rnd(-.05,.05),r=near?rnd(R+15,R+30):rnd(R+34,R+78),h=near?rnd(10,30):rnd(24,62),w=rnd(4,near?8:12);q.setFromAxisAngle(Y,-a+Math.round(rnd(0,3))*Math.PI/8);
     M.compose(new THREE.Vector3(Math.cos(a)*r,-24+h/2,Math.sin(a)*r),q,new THREE.Vector3(w,h,w*rnd(.7,1.3)));im.setMatrixAt(i,M);c.set(T.skyline[i%4]);tint.push(c.r,c.g,c.b)}
-  geo.setAttribute('tint',new THREE.InstancedBufferAttribute(new Float32Array(tint),3));im.frustumCulled=false;g.add(im);
+  geo.setAttribute('tint',new THREE.InstancedBufferAttribute(new Float32Array(tint),3));im.frustumCulled=false;im.renderOrder=7;g.add(im);
   return{group:g,upd};
 }
 export const lavaFrag=`uniform float t;varying vec2 vU;${NOISE}

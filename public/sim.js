@@ -141,7 +141,7 @@ const ahead=(u,dir,k)=>({x:u.x+dir.x*k,z:u.z+dir.z*k});
 function tele(M,e,dur,fn){e.t='tele';e.d=dur;fx(M,e);if(e.sh==='c')M.danger.push({x:e.x,z:e.z,r:e.r,until:M.time+dur});later(M,dur,fn)}
 
 // ---------- combat ----------
-function addShield(t,amt,src){t.shield=Math.min(maxShield(t),t.shield+amt*(1+(src?m(src,'shield'):0)/100)*(t.ball?BALL.carrierShield:1)*(t.atCart?CONVOY.shield:1))}
+function addShield(t,amt,src){t.shield=Math.min(maxShield(t),t.shield+amt*(1+(src?m(src,'shield'):0)/100)*(t.ball?BALL.carrierShield:1)*(src&&src!==t?1:t.atCart?CONVOY.shield:t.onPt?POINT_SHIELD:1))}
 function damage(M,t,amt,src,o={}){
   if(!t||t.dead||t.st.inv>0)return 0;
   if(t.invuln){if(!o.dot&&Math.random()<.2)fx(M,{t:'txt',x:r2(t.x),z:r2(t.z),s:'Imunní',c:'info'});return 0}
@@ -1026,6 +1026,14 @@ function ctfGoal(M,u,t,d){
   if(!t||d>6||u.hp>u.maxHp*.5)return{p:foe};
   return null;
 }
+// Ovládnutí: the point a bot should be at. Points that are not ours come first, and also ours with an enemy standing on them. Bots of one team
+// spread out: every teammate who is closer to a point makes it less tempting. With everything held they guard, each a different point.
+function pointGoal(M,u){
+  const mates=heroesOf(M,u.team).filter(x=>!x.dead&&x!==u),sign=u.team?1:-1;let best=null,bs=1e9;
+  for(const p of M.points){const D=d2(u,p),foe=M.units.some(e=>e.kind==='hero'&&!e.dead&&e.team!==u.team&&d2(e,p)<p.r);if(p.own===u.team&&Math.sign(p.prog)===sign&&!foe)continue;
+    const s=D+mates.filter(x=>d2(x,p)<D).length*9-(foe&&p.own===u.team?5:0);if(s<bs){bs=s;best=p}}
+  return best;
+}
 function pickTarget(u,M){
   let best=null,bs=1e9;
   // every enemy, also one out of reach on a higher level: the bot then goes up after it
@@ -1072,9 +1080,11 @@ function botSkills(M,u,t,d,aim,seen){
     // Absolutní nula lands after 0.55 s: aim where the target will be; worth it on a group or a hurt target
     const n=near(foes(M,u),t,6).length,ahead={x:t.x+t.vx*.55,z:t.z+t.vz*.55};
     if(u.ult>=100&&d<14&&seen&&(n>=2||t.hp<t.maxHp*.6||d<8)){cast(M,u,3,ahead);return}
-    if((u.hp<u.maxHp*.55&&d<14)||hurt.some(a=>a!==u)){if(cast(M,u,1,u))return}
+    // on a point or at the cart enemies move about in one place: the mine leads them less there, and the shield goes up before the fight, not after it
+    const at=o=>M.mode==='control'?M.points.some(p=>d2(o,p)<p.r+1):!!M.cart&&d2(o,M.cart)<CONVOY.r,lead=at(t)?.35:.9;
+    if((u.hp<u.maxHp*.55&&d<14)||hurt.some(a=>a!==u)||d<11&&at(u)&&near(friends(M,u).filter(x=>x.kind==='hero'&&x!==u),u,8).length){if(cast(M,u,1,u))return}
     if(d<7.5&&seen&&cast(M,u,0,aim))return;
-    if(d<14&&seen&&cast(M,u,2,{x:t.x+t.vx*.9,z:t.z+t.vz*.9}))return;
+    if(d<14&&seen&&cast(M,u,2,{x:t.x+t.vx*lead,z:t.z+t.vz*lead}))return;
   }else{
     if(hurt.length&&cast(M,u,1,u))return;
     // Obnova speeds up a relic carrier (own or a mate within reach) on its way home or to the goal
@@ -1097,13 +1107,15 @@ function botUpdate(M,u,dt){
   const t=ai.target&&!ai.target.dead&&visibleTo(u,ai.target)?ai.target:null;
   const d=t?d2(u,t):99,seen=t?!blocked(M.map,u,t,.2):false;
   if(u.hp<u.maxHp*.3)ai.retreat=true;if(ai.retreat&&u.hp>u.maxHp*.85)ai.retreat=false;
-  let wx=0,wz=0,goal=null;const center={x:0,z:0};
+  let wx=0,wz=0,goal=null,hold=null;const center={x:0,z:0};
   if(ai.retreat)goal=M.map.bases[u.team];
   else if(M.relic.state==='up'){const mine=friends(M,u).filter(x=>x.kind==='hero').sort((a,b)=>d2(a,center)-d2(b,center))[0];if(mine===u&&(!t||d2(u,center)<16))goal=center}
-  else if(M.mode==='control'&&(!t||d>12)){
-    const want=M.points.filter(p=>p.own!==u.team||Math.sign(p.prog)!==(u.team?1:-1)).sort((a,b)=>d2(u,a)-d2(u,b));
-    const p=want[0]||M.points[(u.id+Math.floor(M.time/20))%M.points.length];
-    if(d2(u,p)>2.5)goal=p;
+  else if(M.mode==='control'){
+    const want=pointGoal(M,u),p=want||M.points[(u.id+Math.floor(M.time/20))%M.points.length],D=d2(u,p);
+    // a wanted point near by is worth more than a chase: walk onto it and fight from there
+    if(!t||d>12||want&&D<18&&D>p.r-1&&d>(u.C.pref<6?4:6)){if(D>2.5)goal=p}
+    // a shooter gives way to an enemy who got too close, a melee hero stays
+    if(want&&D<p.r+.5&&(u.C.pref<6||d>5.5))hold=p;
   }
   // Konvoj: stay with the cart, spread a little behind it on the own side; a fight far from it is left
   // ranged heroes hold the cart and shoot from it; melee ones may step out after an enemy close by
@@ -1127,6 +1139,8 @@ function botUpdate(M,u,dt){
     const g={x:u.team===0?6:-6,z:ai.lane};if(d2(u,g)<3)ai.lane=rnd(-14,14);
     wx=g.x-u.x;wz=g.z-u.z;
   }else{const h=heroesOf(M,u.team).find(x=>x.ctrl==='human');if(h&&d2(u,h)>6){wx=h.x-u.x;wz=h.z-u.z}}
+  // on a point that is being fought for: move about, but do not step off it
+  if(hold&&!goal){const dx=hold.x-u.x,dz=hold.z-u.z,l=Math.hypot(dx,dz);if(l>hold.r-1.5){wx=wx*.35+dx/l*1.2;wz=wz*.35+dz/l*1.2}}
   if(M.D.pvp){const eb=M.map.bases[1-u.team],ebd=d2(u,eb);if(ebd<8){wx+=(u.x-eb.x)/ebd*(8-ebd)/2;wz+=(u.z-eb.z)/ebd*(8-ebd)/2}}
   [wx,wz]=steer(M,u,wx,wz);
   // levels: keep off the edge unless the way leads down (a goal or target below); strafing must not throw away high ground
@@ -1433,7 +1447,10 @@ function updFlags(M,dt){
       f.state='carried';f.carrier=u.id;u.carry=f.team;u.st.cloak=0;fx(M,{t:'flag',k:'take',team:f.team,u:u.id});break}
   }
 }
+// Ovládnutí: a hero who stands on a point gets only half of the shield they give to themself, as at the cart; shields from teammates count in full, so a point cannot be held by shields alone
+const POINT_SHIELD=.5;
 function updPoints(M,dt){
+  for(const u of M.units)u.onPt=u.kind==='hero'&&!u.dead&&M.points.some(p=>d2(u,p)<p.r);
   for(const p of M.points){const c=[0,0];for(const u of M.units)if(u.kind==='hero'&&!u.dead&&d2(u,p)<p.r)c[u.team]++;
     if(c[0]&&!c[1])p.prog=Math.max(-100,p.prog-dt*22*Math.sqrt(c[0]));else if(c[1]&&!c[0])p.prog=Math.min(100,p.prog+dt*22*Math.sqrt(c[1]));
     const before=p.own;

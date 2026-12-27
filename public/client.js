@@ -24,7 +24,8 @@ const ICE_GEO=new THREE.IcosahedronGeometry(1.05,0),ICE_MAT=new THREE.MeshStanda
 // ---------- renderer ----------
 const hiQ=Cfg.quality()==='high';preloadHeroes(!hiQ);const LIGHTS=setupLights(hiQ);
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-const pixelRatio=()=>Math.min(devicePixelRatio,hiQ?2:1.25)*Cfg.get('scale');
+Cfg.setGpu((g=>{const e=g.getExtension('WEBGL_debug_renderer_info');return String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)||'')})(renderer.getContext()));
+const pixelRatio=()=>Math.min(devicePixelRatio,hiQ?2:1.25)*Cfg.get('scale')*Cfg.autoLevel()[0];
 renderer.setPixelRatio(pixelRatio());
 renderer.shadowMap.enabled=hiQ;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 $('#stage').appendChild(renderer.domElement);
@@ -42,6 +43,7 @@ function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);compose
 addEventListener('resize',resize);resize();
 // settings that apply at once: resolution, bloom, names over units
 function applyCfg(){
+  composer.setSamples(Cfg.autoLevel()[1]);
   if(Math.abs(renderer.getPixelRatio()-pixelRatio())>.001){renderer.setPixelRatio(pixelRatio());composer.setPixelRatio(pixelRatio());resize()}
   composer.bloom=Cfg.get('bloom');G.slotsFor='';document.body.classList.toggle('nonames',!Cfg.get('names'));$('#fps').hidden=!Cfg.get('fps');
   applyTeamColors();
@@ -1441,16 +1443,20 @@ function drawPreview(dt,t){drawPodium(dt,t);if(!PV)return;if(!PV.cv.isConnected)
   if(PV.m.drone)PV.m.drone.position.set(Math.sin(t*2)*.85,2.1,Math.cos(t*2)*.85);PV.r.render(PV.sc,PV.cam)}
 
 // ---------- automatic quality ----------
-// When the device cannot keep 30 FPS in a match for 6 s, the render resolution steps down (to 60 % at least) and the
-// player is told once; everything stays adjustable in Settings. Frames while the tab is hidden do not count.
-const AQ={t:0,n:0,told:false};
-function autoQuality(dt){
-  if(!inGame()||G.paused||document.hidden||dt>=.05){AQ.t=0;AQ.n=0;return}
-  AQ.t+=dt;AQ.n++;if(AQ.t<6)return;
-  const fps=AQ.n/AQ.t;AQ.t=0;AQ.n=0;
-  // with the 30 FPS limit a device that keeps the limit must not count as too slow
-  if(fps<Math.min(30,(Cfg.get('fpsCap')||60)*.8)&&Cfg.get('scale')>.6){Cfg.set('scale',Math.max(.6,Math.round((Cfg.get('scale')-.15)*100)/100));
-    if(!AQ.told){AQ.told=true;Hub.toast(`Hra běžela jen ${Math.round(fps)} FPS, snížil jsem rozlišení. Změníš ho v Nastavení → Grafika.`)}}
+// When a match stays well under the wanted number of frames for five seconds, the picture steps down one level (settings.js, AUTO):
+// first fewer samples on edges, then fewer points. If not even the lowest level helps, the graphics card is not to blame and it all goes back.
+// Real time between frames is measured, so even a device at 10 FPS gets help. The first seconds of a match do not count.
+const AQ={t:0,n:0,skip:3,slow:0,f0:0,l0:0,off:false,told:false};
+function autoQuality(ms){
+  if(!inGame()||G.ended||G.paused||document.hidden||!Cfg.get('auto')||AQ.off){AQ.t=AQ.n=AQ.slow=0;AQ.skip=3;return}
+  if(ms>400)return;const s=ms/1000;if(AQ.skip>0){AQ.skip-=s;return}
+  AQ.t+=s;AQ.n++;if(AQ.t<2.5)return;
+  const fps=AQ.n/AQ.t,want=Math.min(60,Cfg.get('fpsCap')||60),l=Cfg.autoIndex();AQ.t=AQ.n=0;
+  if(fps>=want*.8){AQ.slow=0;AQ.f0=0;return}
+  if(++AQ.slow<2)return;AQ.slow=0;if(!AQ.f0){AQ.f0=fps;AQ.l0=l}
+  if(l>=Cfg.AUTO.length-1){if(fps<AQ.f0*1.1){Cfg.setAuto(AQ.l0);AQ.off=true;if(AQ.told)Hub.toast('Nižší rozlišení nepomohlo, vrátil jsem ho. Hru brzdí něco jiného než grafika.')}return}
+  Cfg.setAuto(l+(fps<want*.45?2:1));AQ.skip=.6;
+  if(!AQ.told&&Cfg.autoLevel()[0]<1){AQ.told=true;Hub.toast(`Hra běžela jen ${Math.round(fps)} FPS, snížil jsem rozlišení. Změníš ho v Nastavení → Grafika.`)}
 }
 
 // ---------- sound per frame: listener, arena, tension of the music, traps, countdown, low-health heartbeat ----------
@@ -1500,7 +1506,7 @@ const MENU_FPS=30; // also behind the results of a match, where nothing moves an
 function frameCap(){if(G.ended&&G.mode!=='menu')return Math.min(MENU_FPS,Cfg.get('fpsCap')||MENU_FPS);if(G.mode!=='menu'||G.trailer)return Cfg.get('fpsCap');return Cfg.get('menuBg')?Math.min(MENU_FPS,Cfg.get('fpsCap')||MENU_FPS):1}
 function frame(now=performance.now()){
   requestAnimationFrame(frame);
-  const cap=frameCap();if(cap&&now-lastDraw<1000/cap-2)return;lastDraw=now;G.drawn=(G.drawn||0)+1;
+  const cap=frameCap();if(cap&&now-lastDraw<1000/cap-2)return;const real=now-lastDraw;lastDraw=now;G.drawn=(G.drawn||0)+1;
   const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
   const still=G.mode==='menu'&&!Cfg.get('menuBg')&&!G.trailer;
   if(arena)arena.marks.visible=G.mode==='menu';
@@ -1531,7 +1537,7 @@ function frame(now=performance.now()){
   else relicLight.intensity=Math.max(0,relicLight.intensity-dt*20);
   G.shake=Cfg.get('shake')?Math.max(0,G.shake-dt*2.2):0;
   if(!$('#fps').hidden){fpsN++;fpsT+=dt;if(fpsT>=.5){$('#fps').textContent=`${Math.round(fpsN/fpsT)} FPS`;fpsN=0;fpsT=0}}
-  autoQuality(dt);
+  autoQuality(real);
   if(G.trailer)trailerCam(dt);
   else if(G.mode==='menu'){if(!still)menuAngle+=dt*.06;camera.position.set(Math.cos(menuAngle)*46,30,Math.sin(menuAngle)*46);camera.lookAt(-6,0,0)}
   else{const p=camFocus();camPos.lerp(new V3(p.x,0,p.z),1-Math.exp(-dt*6));const far=portraitZoom()*phoneZoom()*Cfg.get('zoom'),boss=G.info.mode==='boss'||G.last?.bs?1.12:1;

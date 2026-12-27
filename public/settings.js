@@ -8,7 +8,7 @@ export const ACTIONS=[['up','Pohyb nahoru'],['down','Pohyb dolů'],['left','Pohy
   ['ult','Ultimátka'],['tac','Taktická akce'],['evade','Úskok'],['sec','Sekundární útok (i pravé tlačítko)'],['ping','Ping (s Alt varování)'],['wheel','Rychlé zprávy'],['score','Skóre (držet)'],['mute','Vypnout zvuk']];
 const DEF_KEYS={up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',q:'KeyQ',e:'KeyE',r:'KeyR',ult:'KeyF',tac:'KeyT',evade:'Space',sec:'KeyC',ping:'KeyG',wheel:'KeyV',score:'Tab',mute:'KeyM'};
 // fpsCap: frames per second at most (0 = as fast as the display); menuBg: the live match behind the menu
-const DEF={scale:1,bloom:true,particles:1,shake:true,flash:true,dmgNums:true,names:true,zoom:1,fps:false,teamPal:'std',fpsCap:60,menuBg:true,vibrate:true};
+const DEF={scale:1,bloom:true,particles:1,shake:true,flash:true,dmgNums:true,names:true,zoom:1,fps:false,teamPal:'std',fpsCap:60,menuBg:true,vibrate:true,auto:true};
 export const FPS_CAPS=[[30,'30'],[60,'60'],[0,'Bez omezení']];
 // team colours: [Modří, Rudí]; the alternatives keep the two teams apart for the common kinds of colour blindness
 export const TEAM_PALS={
@@ -28,7 +28,7 @@ if(!('sec' in savedKeys)&&Object.entries(savedKeys).some(([a,c])=>a!=='sec'&&c==
 for(const k of Object.keys(S.keys))if(!(k in DEF_KEYS)||typeof S.keys[k]!=='string')delete S.keys[k];
 const num=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
 S.scale=num(S.scale,.5,1,1);S.particles=num(S.particles,.25,1,1);S.zoom=num(S.zoom,.8,1.3,1);
-for(const k of ['bloom','shake','flash','dmgNums','names','fps','menuBg','vibrate'])S[k]=typeof S[k]==='boolean'?S[k]:DEF[k];
+for(const k of ['bloom','shake','flash','dmgNums','names','fps','menuBg','vibrate','auto'])S[k]=typeof S[k]==='boolean'?S[k]:DEF[k];
 if(!FPS_CAPS.some(([v])=>v===S.fpsCap))S.fpsCap=DEF.fpsCap;
 if(!Object.hasOwn(TEAM_PALS,S.teamPal))S.teamPal='std';
 export const teamColors=()=>TEAM_PALS[S.teamPal].c;
@@ -39,7 +39,21 @@ export const get=k=>S[k];
 export const key=a=>S.keys[a];
 export const quality=()=>store.get('q',matchMedia('(pointer: coarse)').matches?'low':'high');
 function save(){store.set('settings',S);for(const f of subs)try{f()}catch(e){console.warn(e)}}
-export function set(k,v){S[k]=v;save()}
+export function set(k,v){S[k]=v;if(['auto','scale','fpsCap'].includes(k))autoI=0,store.set('aq',null);save()}
+// Levels of the automatic quality: [share of the resolution, samples on edges]. The level a device needed is kept for a week, for the same
+// graphics card and quality, so the next visit is smooth from the start.
+export const AUTO=[[1,4],[1,2],[.85,2],[.72,2],[.6,2]];
+let gpu='',autoI=0;
+export const autoIndex=()=>S.auto?autoI:0;
+export const autoLevel=()=>AUTO[autoIndex()];
+export function setAuto(i){autoI=Math.max(0,Math.min(AUTO.length-1,i));store.set('aq',{i:autoI,gpu,q:quality(),t:Date.now()});for(const f of subs)try{f()}catch(e){console.warn(e)}}
+export function setGpu(name){gpu=name;const a=store.get('aq',null);if(a&&a.gpu===gpu&&a.q===quality()&&Date.now()-a.t<6048e5)autoI=num(Math.round(a.i),0,AUTO.length-1,0)}
+// "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "AMD Radeon(TM) Graphics"
+// Firefox hides the real name and gives a made-up one with "or similar": only the maker is right then
+const gpuName=()=>/or similar/i.test(gpu)?(gpu.match(/nvidia|intel/i)?.[0]||'AMD').replace(/^n.*/i,'NVIDIA').replace(/^i.*/i,'Intel'):gpu.replace(/^ANGLE \((?:[^,]*, )?/,'').replace(/ \(0x.*$| Direct3D.*$|, D3D.*$|, OpenGL.*$|, or similar.*$/,'').replace(/^ANGLE Metal Renderer: /,'').replace(/\((TM|R)\)/g,'').replace(/ +/g,' ').trim().slice(0,60)||'neznámá';
+const softGpu=()=>/swiftshader|llvmpipe|basic render|softpipe/i.test(gpu),strongGpu=()=>/nvidia|geforce|rtx|gtx|radeon rx|radeon pro|arc(\(tm\))? [ab]\d|apple/i.test(gpu);
+const gpuHelp=()=>softGpu()?'Prohlížeč teď kreslí bez grafické karty, proto je hra pomalá. V nastavení prohlížeče zapni hardwarovou akceleraci a spusť ho znovu.'
+  :!strongGpu()&&/windows/i.test(navigator.userAgent)?'Máš v počítači i výkonnější kartu? Ve Windows otevři Nastavení → Systém → Obrazovka → Grafika, přidej svůj prohlížeč a v jeho možnostech zvol Vysoký výkon. Pak prohlížeč zavři a spusť znovu.':'Na této kartě hra právě běží.';
 // binding a key that another action uses swaps the two
 export function bind(action,code){
   if(!(action in DEF_KEYS)||RESERVED.has(code))return false;
@@ -73,8 +87,10 @@ function render(){
     <div class="btns"><button class="ghost sm" type="button" id="keysReset">Výchozí klávesy</button></div>`;
   if(tab==='graphics'){const q=quality();el.innerHTML=`
     <div class="setrow"><span>Kvalita<small>Stíny, detailnější mapy a víc částic. Projeví se po obnovení stránky.</small></span><div class="seg" id="setQ"><button type="button" data-q="high" aria-pressed="${q==='high'}">Vysoká</button><button type="button" data-q="low" aria-pressed="${q==='low'}">Nízká</button></div></div>
+    <div class="setrow"><span>Grafická karta<small>${gpuHelp()}</small></span><b class="gpu" translate="no">${gpuName().replace(/[<&]/g,'')}</b></div>
     <div class="setrow"><span>Limit snímků (FPS)<small>Víc snímků je plynulejší, ale víc zatěžuje procesor a grafiku. Na monitoru se 144 Hz bez limitu hra kreslí 144× za sekundu.</small></span><div class="seg" id="setFps">${FPS_CAPS.map(([v,n])=>`<button type="button" data-fpscap="${v}" aria-pressed="${v===S.fpsCap}">${n}</button>`).join('')}</div></div>
     ${tog('menuBg','Živé pozadí menu','Za hubem a místností běží ukázkový zápas. Vypnutí ušetří procesor, když jsi v menu.')}
+    ${tog('auto','Automatické rozlišení','Když hra v zápase neběží plynule, sama ubere rozlišení, nejvýš na 60 %.')}
     ${rng('scale','Rozlišení vykreslování',.5,1,.05,pct,'Nižší hodnota pomůže slabším zařízením.')}
     ${tog('bloom','Záře (bloom)','Neonové zářivé efekty. Vypnutí ušetří výkon.')}
     ${rng('particles','Množství částic',.25,1,.25,pct)}
@@ -110,6 +126,6 @@ addEventListener('keydown',e=>{
 },true);
 export function setup(){
   $('#setClose').onclick=close;
-  $('#setReset').onclick=()=>{Object.assign(S,DEF,{keys:{...DEF_KEYS}});capture=null;save();render()};
+  $('#setReset').onclick=()=>{Object.assign(S,DEF,{keys:{...DEF_KEYS}});capture=null;autoI=0;store.set('aq',null);save();render()};
   $('#settings').addEventListener('pointerdown',e=>{if(e.target.id==='settings'||e.target.classList.contains('center'))close()});
 }
