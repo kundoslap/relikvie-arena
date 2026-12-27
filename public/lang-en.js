@@ -2628,4 +2628,12 @@ export default {"Neonová aréna 3 proti 3, kooperace proti bossům, hodnocená 
 "Vůz":"Cart",
 "hlas":"vote",
 "hlasy":"votes",
-"Šance na vzácnost: {}":"Rarity odds: {}"};
+"Šance na vzácnost: {}":"Rarity odds: {}",
+"Mistrovství základního útoku 5: jed: cíl se navíc léčí o 30 % méně {} HP/s na {} s při každém zásahu.":"Basic attack mastery 5: poison {} HP/s for {} s on every hit; the target also heals 30 % less.",
+"Mistrovství základního útoku 5: elektrický šok {} HP/s na {} s při každém zásahu.":"Basic attack mastery 5: electric shock {} HP/s for {} s on every hit.",
+"Mistrovství základního útoku 5: krvácení {} HP/s na {} s při každém zásahu.":"Basic attack mastery 5: bleeding {} HP/s for {} s on every hit.",
+"Mistrovství základního útoku 5: hoření {} HP/s na {} s při každém zásahu.":"Basic attack mastery 5: burning {} HP/s for {} s on every hit.",
+"Živel · Jed: jed: cíl se navíc léčí o 30 % méně {} HP/s na {} s při každém zásahu{}":"Element · Poison: {} HP/s for {} s on every hit, the target also heals 30 % less{}",
+"Živel · Šok: elektrický šok {} HP/s na {} s při každém zásahu{}":"Element · Shock: {} HP/s for {} s on every hit{}",
+"Živel · Krvácení: krvácení {} HP/s na {} s při každém zásahu{}":"Element · Bleeding: {} HP/s for {} s on every hit{}",
+"Živel · Hoření: hoření {} HP/s na {} s při každém zásahu{}":"Element · Burning: {} HP/s for {} s on every hit{}"};
