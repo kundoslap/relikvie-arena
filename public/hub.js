@@ -216,12 +216,12 @@ function setCls(k){H.cls=k;store.set('cls',k);const tried=store.get('tried',[]);
 function derived(k){
   const C=D.CLASSES[k],L=D.computeLoadout(H.profile,k),m=L.mods,g=x=>m[x]||0;
   return{L,rows:[['Zdraví',Math.round(C.hp*(1+g('hp')/100))+' HP'],['Útok',Math.round(C.atk*(1+g('atk')/100))],['TECH',Math.round(C.tech*(1+g('tech')/100))],
-    ['Obrana',Math.round(Math.min(60,C.def*100+g('def')))+' %'],['Rychlost',(C.speed*(1+g('speed')/100)).toFixed(1)+' m/s'],
+    ['Obrana',Math.round(Math.min(60,C.def*100+g('def')))+' %'],['Rychlost',(C.speed*(1+g('speed')/100)).toFixed(1)+' m/s'],['Váha',C.mass+' kg'],
     ['Obnova energie',(9*(1+g('regen')/100)).toFixed(1)+' /s'],['Zkrácení čekání',Math.min(40,g('cdr')).toFixed(1)+' %']]};
 }
 function classDetail(k){
   const c=D.CLASSES[k],lab=['Výdrž','Útok','TECH','Rychlost'];
-  const rows=H.profile?derived(k).rows.map(([a,b])=>`<div class="stat">${a}<b>${b}</b></div>`).join(''):c.bars.map((v,i)=>`<div class="stat">${lab[i]}<i style="--v:${v*100}%"></i></div>`).join('');
+  const rows=H.profile?derived(k).rows.map(([a,b])=>`<div class="stat">${a}<b>${b}</b></div>`).join(''):c.bars.map((v,i)=>`<div class="stat">${lab[i]}<i style="--v:${v*100}%"></i></div>`).join('')+`<div class="stat">Váha<b>${c.mass} kg</b></div>`;
   return`<div class="detail" style="--c:${c.css}"><p class="hlore"><b translate="no">${c.hero||c.name}</b> · ${c.lore||c.role}</p><div class="stats">${rows}<p class="talent"><b>${c.talent}.</b> ${c.talentDesc}<br><b>Relikvie.</b> ${c.relic}</p></div>
     <div class="skl"><div class="sk"><kbd>LMB</kbd><div><b>${c.basic.name}</b>${c.basic.type==='melee'?'Úder na blízko do oblouku.':'Rychlá střela na dálku.'} <span style="color:${D.DOTS[c.basic.dot?.kind]?.color||'inherit'}">${D.basicFxText(k)}</span></div></div>
     ${c.skills.map((s,i)=>`<div class="sk"><kbd>${'QER'[i]}</kbd><div><b>${s.name}</b>${s.desc} <small>${s.cost} en · ${s.cd} s</small></div></div>`).join('')}

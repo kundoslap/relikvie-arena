@@ -47,7 +47,7 @@ export function buildHero(k,team,skinKey){
   let cape=null;if(skin.cape!=null){cape=armorLight(new THREE.MeshStandardMaterial({color:new THREE.Color(skin.cape).multiplyScalar(1.4),metalness:.1,roughness:.75,vertexColors:true,transparent:true}),TEAM_COL[team]??skin.glow,.5,[0,.6,.5]);K.mats.push(cape);K.flash.push(cape)}
   const C=common(root,K,team,1,RADIUS[k]||.7);
   const M={root,body,drone:null,hero:null,...C,mats:K.mats,flash:K.flash,height:2.4,fx:skin.fx||null};
-  M.ready=bring(root,body,K,()=>heroBody(k,skin,[K.armor,K.dark,K.accent,K.glow,K.tglow,cape||K.dark],body),h=>{M.hero=h.player;if(h.drone){M.drone=h.drone;root.add(h.drone)}});
+  M.ready=bring(root,body,K,()=>heroBody(k,skin,[K.armor,K.dark,K.accent,K.glow,K.tglow,cape||K.dark],body),h=>{M.hero=h.player;M.hero.w=Math.sqrt((CLASSES[k]?.mass||100)/100);if(h.drone){M.drone=h.drone;root.add(h.drone)}});
   return M;
 }
 
@@ -77,10 +77,9 @@ export function buildNpc(key,team){
   if(crystal){tg=new THREE.MeshStandardMaterial({color:C.color,emissive:C.color,emissiveIntensity:.75,metalness:.1,roughness:.1,transparent:true,opacity:.9});K.mats.push(tg);
     const beam=mesh(root,new THREE.CylinderGeometry(.06,.06,8,6,1,true),new THREE.MeshBasicMaterial({color:HDR(C.color,1.6),transparent:true,opacity:.5}));beam.position.y=4;beam.castShadow=false}
   body.scale.setScalar(scale);body.position.y=hover;
-  const M={root,body,bones:null,legL:null,legR:null,armL:null,armR:null,...common(root,K,team,scale,C.radius),mats:K.mats,flash:K.flash,height:(hover?hover+.6:2.2*scale),
+  const M={root,body,bones:null,legL:null,legR:null,armL:null,armR:null,...common(root,K,team,scale,C.radius),mats:K.mats,flash:K.flash,hover,height:(hover?hover+.6:2.2*scale),
     anim(dt,t,sp,amp){if(hover)body.position.y=hover+Math.sin(t*3+root.id)*.12;const b=M.bones;if(!b)return;
       if(b.spin){if(key==='repair')b.spin.rotation.z+=dt*2;else b.spin.rotation.y+=dt*(key==='dummy'?.6:key==='warden'?1.2:2.6)}
-      if(hover&&!crystal){body.rotation.x+=((amp||0)*.28-body.rotation.x)*Math.min(1,dt*6)}
       if(b.head&&key==='sentinel')b.head.rotation.y=Math.sin(t*.9+root.id)*.12*(1-(amp||0));
       knees(M,amp||0)}};
   M.ready=bring(root,body,K,()=>foeBody('npc',key==='fshard'?'shard':key,[K.armor,K.dark,K.accent,K.glow,tg],body),b=>limbs(M,b));
@@ -92,7 +91,7 @@ const BOSS_SIZE={collector:1.5,armor:1.35,voice:1.3,archivist:1.3,omega:1.45,car
 export function buildBoss(key){
   const C=BOSSES[key],K=kit({armor:0x3a2a22,seraph:0x8a8270,carrier:0x2e2218}[key]||0x242230,C.color,1,{vc:true,min:.13,rim:.45}),root=new THREE.Group(),body=new THREE.Group(),scale=BOSS_SIZE[key]||1.25,hover=BOSS_HOVER[key]||0;
   root.add(body);body.scale.setScalar(scale);body.position.y=hover;let all=[];
-  const M={root,body,bones:null,legL:null,legR:null,armL:null,armR:null,...common(root,K,1,scale,C.radius),mats:K.mats,flash:K.flash,height:(hover?hover+2:3*scale),boss:true,
+  const M={root,body,bones:null,legL:null,legR:null,armL:null,armR:null,...common(root,K,1,scale,C.radius),mats:K.mats,flash:K.flash,hover,height:(hover?hover+2:3*scale),boss:true,
     anim(dt,t,sp,amp){
       if(hover)body.position.y=hover+Math.sin(t*1.6)*.25;const b=M.bones;if(!b)return;knees(M,amp);
       if(key==='omega'||key==='archon'){b.r1.rotation.z=t*.5;b.r2.rotation.z=-t*.8}
@@ -153,7 +152,7 @@ export function buildArena(scene,mapKey,hiQ,renderer){
   const F=map.field,FW=F?2*(F.hx+(map.goals?.depth||0))+4:0,FD=F?2*F.hz+4:0,fu={},fm=floorMaterial(L,T,map,hiQ,fu);
   const half=F?Math.max(FW,FD)/2:R+2,FP=floorPaint(map,half,hiQ,TEAM_COL,T.accent);fu.uE.value=half;fu.uPaint.value=FP.paint;fu.uGlow.value=FP.glow;
   fu.t0.value.set(TEAM_COL[0]);fu.t1.value.set(TEAM_COL[1]);
-  flat(tileUV(F?new THREE.PlaneGeometry(FW,FD):new THREE.CircleGeometry(R+2,96)),fm,0,0,0).receiveShadow=true;updaters.push((dt,t)=>fu.uT.value=t);
+  const floor=flat(tileUV(F?new THREE.PlaneGeometry(FW,FD):new THREE.CircleGeometry(R+2,96)),fm,0,0,0);floor.receiveShadow=true;floor.renderOrder=2;updaters.push((dt,t)=>fu.uT.value=t); // after the things that stand on it
   // the platform the arena stands on, floating above the city
   const wallCol=new THREE.Color(L.base).multiplyScalar(.62),hull=panelMaterial(wallCol,L.style==='ice'?'plates':L.style,hiQ,{h:1,scale:.1});
   if(F){add(new THREE.BoxGeometry(FW,7,FD),hull,0,-3.52,0);for(const s of [-1,1]){add(new THREE.BoxGeometry(FW+.1,.12,.12),basic(T.rim,1.7),0,-.5,s*FD/2);add(new THREE.BoxGeometry(.12,.12,FD+.1),basic(T.rim,1.7),s*FW/2,-.5,0)}}

@@ -1,8 +1,10 @@
 // Relikvie Aréna — shared game data: classes, skill trees, items, skins, maps, modes, NPCs and bosses.
 // Imported by the simulation, the server and the client, so every rule has one source.
 
+// mass: weight in kg with the armour on. It decides how fast a unit starts, stops and turns, how far a push slides it and who
+// moves whom in a collision (see WEIGHT in sim.js). hover: it floats, so it has less grip. basic.push: a hit pushes this many metres.
 export const CLASSES={
-  striker:{name:'Lovec',hero:'Vex Bleskorez',lore:'Lovkyně relikvií, která udeří dřív, než ji soupeř uvidí.',role:'Nápor a přesnost',color:0xffb347,css:'#ffb347',hp:235,speed:9.2,def:.08,atk:40,tech:12,pref:11,
+  striker:{name:'Lovec',hero:'Vex Bleskorez',lore:'Lovkyně relikvií, která udeří dřív, než ji soupeř uvidí.',role:'Nápor a přesnost',color:0xffb347,css:'#ffb347',hp:235,speed:9.2,mass:78,def:.08,atk:40,tech:12,pref:11,
     talent:'Kombinátor',talentDesc:'Zásah základním útokem zkrátí čekání schopností o 0,35 s.',
     basic:{type:'shot',name:'Pulzní střela',dmg:16,rate:.3,speed:46,range:22,size:1,dot:{kind:'bleed',dps:4,t:4}},
     skills:[{name:'Průrazný výpad',cost:30,cd:6,icon:'slash',desc:'Výpad vpřed a dva seky po 90 % útoku.'},
@@ -10,7 +12,7 @@ export const CLASSES={
             {name:'Krvavý šíp',cost:20,cd:5,icon:'arrow',desc:'Průrazný šíp. Krvácení 9 HP/s na 4 s.'}],
     ult:{name:'Bouřový průraz',icon:'bolt',desc:'Tři blesky v linii před tebou, každý 170 % útoku.'},
     relic:'Bouřová relikvie: +25 % poškození na 20 s.',bars:[.45,.9,.25,.95]},
-  guardian:{name:'Strážce',hero:'Bor Ocelštít',lore:'Bývalý strážce trezoru relikvií. Kde stojí on, tudy se neprojde.',role:'Výdrž a obrana',color:0x5dffa8,css:'#5dffa8',hp:385,speed:7.9,def:.22,atk:30,tech:16,pref:2.2,
+  guardian:{name:'Strážce',hero:'Bor Ocelštít',lore:'Bývalý strážce trezoru relikvií. Kde stojí on, tudy se neprojde.',role:'Výdrž a obrana',color:0x5dffa8,css:'#5dffa8',hp:385,speed:7.9,mass:168,def:.22,atk:30,tech:16,pref:2.2,
     talent:'Bastion',talentDesc:'Každý zásah na blízko přidá 4 body štítu.',
     basic:{type:'melee',name:'Pancéřový úder',dmg:30,rate:.62,range:3.4,dot:{kind:'poison',dps:4,t:3}},
     skills:[{name:'Kotva',cost:25,cd:8,icon:'anchor',desc:'Štít 70 a zpomalení nepřátel do 5,5 m o 40 %.'},
@@ -18,7 +20,7 @@ export const CLASSES={
             {name:'Štítová kupole',cost:35,cd:14,icon:'dome',desc:'Spojenci do 7 m získají štít 55, ty sám 28.'}],
     ult:{name:'Titánův val',icon:'slam',desc:'Úder do země do 8 m: 200 % útoku, omráčení 1,4 s, štít 120.'},
     relic:'Titánova relikvie: štít 150 a −20 % přijatého poškození na 20 s.',bars:[1,.6,.35,.55]},
-  technician:{name:'Technik',hero:'Ina Signálová',lore:'Inženýrka signálové sítě. Spojence opraví, soupeřům spojení přeruší.',role:'Energie a obnova',color:0x6acbff,css:'#6acbff',hp:265,speed:8.4,def:.1,atk:24,tech:35,pref:12,
+  technician:{name:'Technik',hero:'Ina Signálová',lore:'Inženýrka signálové sítě. Spojence opraví, soupeřům spojení přeruší.',role:'Energie a obnova',color:0x6acbff,css:'#6acbff',hp:265,speed:8.4,mass:92,def:.1,atk:24,tech:35,pref:12,
     talent:'Inženýr',talentDesc:'Zásah základním útokem vrátí 5 energie.',
     basic:{type:'shot',name:'Výbojový šíp',dmg:25,rate:.48,speed:34,range:20,size:1.5,dot:{kind:'shock',dps:4,t:2}},
     skills:[{name:'Mor nanitů',cost:30,cd:9,icon:'nano',desc:'Zóna 4 m na 5 s, 42 % TECH za sekundu.'},
@@ -26,7 +28,7 @@ export const CLASSES={
             {name:'EMP',cost:30,cd:9,icon:'emp',desc:'Výboj v místě: 110 % TECH, −40 energie, umlčení 1,1 s.'}],
     ult:{name:'Řetězový výboj',icon:'chain',desc:'Blesk zasáhne cíl za 160 % TECH a přeskočí až na 3 další, každý za 90 % TECH.'},
     relic:'Relikvie ozvěny: energie ×1,8 a čekání −30 % na 20 s.',bars:[.55,.45,1,.75]},
-  pyro:{name:'Žhář',hero:'Dax Popelář',lore:'Topič z Rezavé kovárny, kterému oheň nikdy nestačil.',role:'Oheň a kontrola prostoru',color:0xff6a1a,css:'#ff6a1a',hp:305,speed:8.8,def:.12,atk:28,tech:40,pref:9,
+  pyro:{name:'Žhář',hero:'Dax Popelář',lore:'Topič z Rezavé kovárny, kterému oheň nikdy nestačil.',role:'Oheň a kontrola prostoru',color:0xff6a1a,css:'#ff6a1a',hp:305,speed:8.8,mass:104,def:.12,atk:28,tech:40,pref:9,
     talent:'Popel',talentDesc:'Základní útok zapálí cíl: hoření 5 HP/s na 3 s. Ohnivé oblasti zapalují každého, kdo v nich stojí.',
     basic:{type:'shot',name:'Žhavý projektil',dmg:18,rate:.4,speed:36,range:19,size:1.6,dot:{kind:'burn',dps:10,t:3}},
     skills:[{name:'Plamenná vlna',cost:30,cd:7,icon:'flame',desc:'Vlna ohně do 6 m před tebou: 110 % TECH a hoření 8 HP/s na 3 s.'},
@@ -34,7 +36,7 @@ export const CLASSES={
             {name:'Fázový plamen',cost:25,cd:9,icon:'blink',desc:'Přesun až o 7 m. Na výchozím místě zůstane hořící oblast 2,5 m na 3 s.'}],
     ult:{name:'Inferno',icon:'inferno',desc:'Tři výbuchy ohně kolem tebe do 8,5 m, každý 115 % TECH, a hoření 12 HP/s na 4 s.'},
     relic:'Relikvie výhně: hoření dává dvojnásobné poškození a ohnivé oblasti jsou o polovinu větší na 20 s.',bars:[.6,.55,.85,.7]},
-  cryo:{name:'Kryonik',hero:'Sia Mrazivá',lore:'Strážkyně Ledového archivu, která mrazem zastaví každý útok.',role:'Mráz a zastavení',color:0xc3b5ff,css:'#c3b5ff',hp:258,speed:8.6,def:.14,atk:26,tech:30,pref:10,
+  cryo:{name:'Kryonik',hero:'Sia Mrazivá',lore:'Strážkyně Ledového archivu, která mrazem zastaví každý útok.',role:'Mráz a zastavení',color:0xc3b5ff,css:'#c3b5ff',hp:258,speed:8.6,mass:84,def:.14,atk:26,tech:30,pref:10,
     talent:'Podchlazení',talentDesc:'Každý třetí zásah základním útokem do stejného soupeře ho zpomalí o 40 % na 1 s.',
     basic:{type:'shot',name:'Ledová střepina',dmg:18,rate:.44,speed:40,range:19,size:1.3,dot:{kind:'shock',dps:4,t:2}},
     skills:[{name:'Mrazivý kužel',cost:30,cd:7,icon:'frostcone',desc:'Kužel mrazu do 7 m před tebou: 100 % TECH a zpomalení o 40 % na 1,5 s.'},
@@ -42,7 +44,7 @@ export const CLASSES={
             {name:'Kryomina',cost:30,cd:10,icon:'icemine',desc:'Mina dopadne až 14 m daleko a po 0,7 s vybuchne do 3 m: 90 % TECH a zmrazení na 0,7 s.'}],
     ult:{name:'Absolutní nula',icon:'freeze',desc:'Mrazivá bouře v místě až 14 m daleko: po 0,55 s zasáhne vše do 7,5 m za 165 % TECH a zmrazí na 1,2 s.'},
     relic:'Relikvie mrazu: každý zásah základním útokem zpomalí a čekání schopností je o 20 % kratší na 20 s.',bars:[.65,.5,.75,.9]},
-  hook:{name:'Hákař',hero:'Kord Řetězník',lore:'Jeřábník z neonového přístavu. Co chytí řetězem, to nepustí.',role:'Přitažení a kontrola',color:0xd4ff4f,css:'#d4ff4f',hp:345,speed:8.7,def:.18,atk:32,tech:16,pref:4.5,
+  hook:{name:'Hákař',hero:'Kord Řetězník',lore:'Jeřábník z neonového přístavu. Co chytí řetězem, to nepustí.',role:'Přitažení a kontrola',color:0xd4ff4f,css:'#d4ff4f',hp:345,speed:8.7,mass:122,def:.18,atk:32,tech:16,pref:4.5,
     talent:'Napnutý řetěz',talentDesc:'Soupeř, kterého přitáhneš nebo spoutáš, od tebe 3 s dostává o 20 % víc poškození a má proti tobě jen polovinu obrany. Každé přitažení Hákem nebo škubnutím ti dá štít 22, Vír řetězů 30 za každého soupeře.',
     basic:{type:'melee',name:'Švih řetězem',dmg:31,rate:.52,range:4.5,dot:{kind:'bleed',dps:4,t:3}},
     skills:[{name:'Hák',cost:25,cd:8,icon:'hook',desc:'Hák na 16 m chytí prvního soupeře v dráze a přitáhne ho k tobě: 90 % útoku a zpomalení na 0,5 s.'},
@@ -86,13 +88,22 @@ export const EVADES={
 // Sekundární útok (right mouse button): every hero's second attack, no energy, a short cooldown
 export const SECONDARY={
   striker:{name:'Průrazná střela',cd:7,icon:'arrow',desc:'Rychlá střela na 26 m, která proletí všemi soupeři v řadě: 110 % útoku.'},
-  guardian:{name:'Úder štítem',cd:5,icon:'bulwark',desc:'Úder do 3,5 m před tebou: 110 % útoku, odhození o 3,5 m a zpomalení na 1 s. Dá ti štít 20. Na citadele shodí soupeře z okraje.'},
+  guardian:{name:'Úder štítem',cd:5,icon:'bulwark',desc:'Úder do 3,5 m před tebou: 110 % útoku, odhození asi o 3,5 m (lehkého dál, těžkého míň) a zpomalení na 1 s. Dá ti štít 20. Na citadele shodí soupeře z okraje.'},
   technician:{name:'Odsávač',cd:7,icon:'pulse',desc:'Výboj na 18 m: 110 % TECH a vyléčí tě o polovinu toho. Zasaženému hrdinovi vezme 20 energie a dá ji tobě.'},
   pyro:{name:'Plamenomet',cd:4,icon:'flame',desc:'Proud ohně do 5,5 m před tebou: 95 % TECH a hoření 10 HP/s na 2 s.'},
   cryo:{name:'Ledový hrot',cd:6,icon:'freeze',desc:'Hrot na 20 m: 60 % TECH a zpomalení na 1,5 s.'},
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zm',title:'Váha a setrvačnost',items:[
+    'Každá postava, nepřítel i boss teď něco váží. Lovec má 78 kg a vyrazí i zastaví skoro hned, Strážce má 168 kg a rozjíždí se déle. Archon má 1 600 kg a zabrzdit mu chvíli trvá.',
+    'Odhození už není skok na jiné místo. Soupeř po ráně klouže po podlaze, lehký dál a těžký míň, a o zeď se zarazí. Bossové rány trochu cítí taky.',
+    'Kdo má větší váhu, odtlačí lehčího. Drony a další vznášející se stroje nebrzdí nohama, takže po zastavení ještě kus doplují.',
+    'Těžké údery bossů a Drtiče tě odstrčí. Konvoj se rozjíždí a zastavuje plynule a kdo nese relikvii nebo míč, je o něco těžší.',
+    'Těla se naklánějí při rozběhu, brzdění a zatáčení a uhýbají podle směru rány. Těžké kroky víří prach a pod bossy se chvěje podlaha.',
+    'Zničený nepřítel nebo boss teď opravdu spadne, a to směrem, kterým ho srazila poslední rána. Dřív zmizel dřív, než bylo vidět výbuch.',
+    'Po porážce bosse se výsledky ukážou až ve chvíli, kdy dopadne na zem.',
+    'Váhu svého hrdiny najdeš v jeho statistikách.']},
   {id:'2026-12zl',title:'Plynulejší hra a boj o body',items:[
     'Hra kreslí snímek asi o čtvrtinu až třetinu rychleji a vypadá stejně. Nejvíc to poznáš na notebooku.',
     'Automatické rozlišení teď pomůže i hodně pomalým zařízením. Když nižší rozlišení nepomáhá, vrátí se zpět. Vypneš ho v Nastavení → Grafika.',
@@ -755,7 +766,7 @@ export const PROF_SKILLS={
   scatter:{school:'shadow',name:'Rozptyl',cost:25,cd:7,icon:'scatter',desc:'Vějíř 5 střel, každá 55 % síly.',mod:{name:'Hustý rozptyl',desc:'8 střel místo 5.'},proto:{name:'Ostnatý rozptyl',desc:'Zasažení jsou 2 s zpomalení.'}},
   arc:{school:'tech',name:'Oblouk',cost:25,cd:6,icon:'arcs',desc:'Výboj v přímce 14 m, 120 % síly všem na trase.',mod:{name:'Řetězový oblouk',desc:'Na konci přeskočí na další cíl.'},proto:{name:'Přetížený oblouk',desc:'Zasažené umlčí na 1 s.'}},
   leak:{school:'tech',name:'Únik energie',cost:15,cd:9,icon:'leak',desc:'Oblast 4 m: soupeři ztratí 30 energie, ty ji získáš, 50 % síly.',mod:{name:'Krádež',desc:'Každý ukradený bod energie tě vyléčí o 1 HP.'},proto:{name:'Vysátí',desc:'Zasažení jsou 2 s zpomalení.'}},
-  pulse:{school:'tech',name:'Puls',cost:30,cd:11,icon:'pulse',desc:'Spojenci do 6 m získají štít 40, soupeře do 5 m to odhodí.',mod:{name:'Silný puls',desc:'Štít pulsu +30.'},proto:{name:'Odpudivý puls',desc:'Odhodí soupeře o 6 m a omráčí je na 0,6 s.'}},
+  pulse:{school:'tech',name:'Puls',cost:30,cd:11,icon:'pulse',desc:'Spojenci do 6 m získají štít 40, soupeře do 5 m to odhodí.',mod:{name:'Silný puls',desc:'Štít pulsu +30.'},proto:{name:'Odpudivý puls',desc:'Odhodí soupeře asi o 6 m (lehké dál, těžké míň) a omráčí je na 0,6 s.'}},
   bulwark:{school:'guard',name:'Hradba',cost:25,cd:12,icon:'bulwark',desc:'Na 3 s přijímáš o 50 % méně poškození a získáš štít 60.',mod:{name:'Odraz',desc:'Během Hradby vracíš 30 % poškození.'},proto:{name:'Pevná hradba',desc:'Hradba trvá 5 s místo 3.'}},
   patch:{school:'guard',name:'Záplata',cost:30,cd:12,icon:'patch',desc:'Ty a nejzraněnější spojenec do 10 m se vyléčíte o 25 % HP během 2 s.',mod:{name:'Silná záplata',desc:'Léčení +50 %.'},proto:{name:'Okamžitá záplata',desc:'Vyléčí všechno naráz místo za 2 s.'}},
   intercept:{school:'guard',name:'Zachycení',cost:25,cd:10,icon:'intercept',desc:'Skok ke spojenci do 10 m, oba získáte štít 70.',mod:{name:'Strážný anděl',desc:'Štít +40 a spojenec se zbaví krvácení.'},proto:{name:'Výpad ochránce',desc:'Po dopadu omráčí soupeře do 3 m na 1 s.'}},
@@ -1351,39 +1362,39 @@ export const maskSwears=s=>{const f=fold(s);let out='',i=0;for(const m of f.matc
 
 // ---------- NPCs and bosses ----------
 export const NPCS={
-  drone:{name:'Dron',hp:80,speed:7.5,def:0,atk:10,tech:0,pref:10,color:0xff5d6c,radius:.6,basic:{type:'shot',dmg:9,rate:.9,speed:26,range:16,size:1}},
-  brute:{name:'Drtič',hp:230,speed:6,def:.15,atk:22,tech:0,pref:2,color:0xff8a3d,radius:1,basic:{type:'melee',dmg:24,rate:1.1,range:2.8}},
-  sentinel:{name:'Hlídač',hp:150,speed:5.5,def:.05,atk:14,tech:0,pref:15,color:0xc08bff,radius:.8,basic:{type:'shot',dmg:15,rate:1.1,speed:30,range:21,size:1.3}},
+  drone:{name:'Dron',hp:80,speed:7.5,mass:35,hover:1,def:0,atk:10,tech:0,pref:10,color:0xff5d6c,radius:.6,basic:{type:'shot',dmg:9,rate:.9,speed:26,range:16,size:1}},
+  brute:{name:'Drtič',hp:230,speed:6,mass:240,def:.15,atk:22,tech:0,pref:2,color:0xff8a3d,radius:1,basic:{type:'melee',dmg:24,rate:1.1,range:2.8,push:.7}},
+  sentinel:{name:'Hlídač',hp:150,speed:5.5,mass:130,def:.05,atk:14,tech:0,pref:15,color:0xc08bff,radius:.8,basic:{type:'shot',dmg:15,rate:1.1,speed:30,range:21,size:1.3}},
   // shields the enemies around it every few seconds; a priority target from wave 4
-  warden:{name:'Štítonoš',hp:260,speed:4.8,def:.2,atk:12,tech:0,pref:8,color:0x6ad8ff,radius:.9,basic:{type:'shot',dmg:8,rate:1.4,speed:24,range:12,size:1},
+  warden:{name:'Štítonoš',hp:260,speed:4.8,mass:150,hover:1,def:.2,atk:12,tech:0,pref:8,color:0x6ad8ff,radius:.9,basic:{type:'shot',dmg:8,rate:1.4,speed:24,range:12,size:1},
     shield:{every:6,r:7,frac:.3}},
-  repair:{name:'Opravář',hp:110,speed:6.5,def:0,atk:0,tech:0,pref:4,color:0x74ffb4,radius:.6,basic:null},
+  repair:{name:'Opravář',hp:110,speed:6.5,mass:40,hover:1,def:0,atk:0,tech:0,pref:4,color:0x74ffb4,radius:.6,basic:null},
   shard:{name:'Pravý střep',hp:300,speed:0,def:0,atk:0,tech:0,pref:0,color:0xffd16d,radius:.9,basic:null},
   // Střelnice: a target that never moves or attacks; the client keeps its health topped up
   dummy:{name:'Terč',hp:2000,speed:0,def:0,atk:0,tech:0,pref:0,color:0xffc66d,radius:1,basic:null},
   fshard:{name:'Falešný střep',hp:300,speed:0,def:0,atk:0,tech:0,pref:0,color:0xc08bff,radius:.9,basic:null}
 };
 export const BOSSES={
-  collector:{name:'Sběratel',title:'Lovec signálů',hp:6500,speed:6.8,def:.2,atk:40,tech:0,pref:2.5,color:0xffd16d,radius:1.6,
-    basic:{type:'melee',dmg:38,rate:1.2,range:3.8},desc:'Označí hráče a vrhne se po něm. Přivolává drony.'},
-  armor:{name:'Pancéřník',title:'Strážce trezoru',hp:8800,speed:5,def:.32,atk:45,tech:0,pref:3,color:0xff9c5b,radius:2,
-    basic:{type:'melee',dmg:44,rate:1.4,range:4.2},desc:'Drtivé údery do země. Když si nasadí štít, prolomte ho, jinak se schovejte za sloup.'},
-  voice:{name:'Hlas',title:'Frekvence prázdnoty',hp:6800,speed:5.8,def:.1,atk:18,tech:0,pref:11,color:0x6acbff,radius:1.4,
+  collector:{name:'Sběratel',title:'Lovec signálů',hp:6500,speed:6.8,mass:620,def:.2,atk:40,tech:0,pref:2.5,color:0xffd16d,radius:1.6,
+    basic:{type:'melee',dmg:38,rate:1.2,range:3.8,push:1.2},desc:'Označí hráče a vrhne se po něm. Přivolává drony.'},
+  armor:{name:'Pancéřník',title:'Strážce trezoru',hp:8800,speed:5,mass:1400,def:.32,atk:45,tech:0,pref:3,color:0xff9c5b,radius:2,
+    basic:{type:'melee',dmg:44,rate:1.4,range:4.2,push:1.7},desc:'Drtivé údery do země. Když si nasadí štít, prolomte ho, jinak se schovejte za sloup.'},
+  voice:{name:'Hlas',title:'Frekvence prázdnoty',hp:6800,speed:5.8,mass:480,hover:1,def:.1,atk:18,tech:0,pref:11,color:0x6acbff,radius:1.4,
     basic:{type:'shot',dmg:17,rate:1,speed:28,range:24,size:1.6},desc:'Rozpínavé vlny a rotující paprsky. Kryjte se za sloupy.'},
-  matrona:{name:'Matrona roje',title:'Královna dronů',hp:7400,speed:4.6,def:.15,atk:22,tech:0,pref:8,color:0x74ffb4,radius:1.8,
+  matrona:{name:'Matrona roje',title:'Královna dronů',hp:7400,speed:4.6,mass:900,def:.15,atk:22,tech:0,pref:8,color:0x74ffb4,radius:1.8,
     basic:{type:'shot',dmg:21,rate:1.2,speed:24,range:19,size:1.8},desc:'Přivolává roje a opraváře. V polovině je nezranitelná, dokud žije roj.'},
-  archivist:{name:'Archivář',title:'Strážce zrcadel',hp:7000,speed:5.4,def:.15,atk:20,tech:0,pref:10,color:0xe7b2ff,radius:1.5,
+  archivist:{name:'Archivář',title:'Strážce zrcadel',hp:7000,speed:5.4,mass:520,hover:1,def:.15,atk:20,tech:0,pref:10,color:0xe7b2ff,radius:1.5,
     basic:{type:'shot',dmg:19,rate:1.1,speed:26,range:22,size:1.6},desc:'Zrcadlový kolaps: zničte pravý zlatý střep. Falešný vybuchne, a když nestihnete ani jeden, zasáhne všechny.'},
-  omega:{name:'Omega',title:'Poslední strážce',hp:9800,speed:5.6,def:.25,atk:42,tech:0,pref:4,color:0xff78e6,radius:2,
-    basic:{type:'melee',dmg:42,rate:1.3,range:4.4},desc:'Tři fáze, které spojují mechaniky ostatních bossů: údery do země, paprsky a nakonec výpady s rojem.'},
-  carrier:{name:'Nositel',title:'Pán břemene',hp:8400,speed:5.2,def:.25,atk:40,tech:0,pref:3,color:0xffa94d,radius:1.9,
-    basic:{type:'melee',dmg:40,rate:1.3,range:4},desc:'Naloží hráči břemeno, které po 6 s vybuchne. Nositel břemene musí utéct od ostatních.'},
-  manticore:{name:'Mantikora',title:'Jedový lovec',hp:7800,speed:7.2,def:.18,atk:34,tech:0,pref:2.5,color:0xb6ff3d,radius:1.7,
-    basic:{type:'melee',dmg:32,rate:.95,range:3.6,poison:true},desc:'Rychlé skoky, jedové žihadlo a mlha. Pod 30 % HP zuří a zrychlí se.'},
-  seraph:{name:'Serafín',title:'Šestikřídlý',hp:7400,speed:5.6,def:.12,atk:20,tech:0,pref:11,color:0xfff1a8,radius:1.5,
+  omega:{name:'Omega',title:'Poslední strážce',hp:9800,speed:5.6,mass:1250,def:.25,atk:42,tech:0,pref:4,color:0xff78e6,radius:2,
+    basic:{type:'melee',dmg:42,rate:1.3,range:4.4,push:1.5},desc:'Tři fáze, které spojují mechaniky ostatních bossů: údery do země, paprsky a nakonec výpady s rojem.'},
+  carrier:{name:'Nositel',title:'Pán břemene',hp:8400,speed:5.2,mass:1100,def:.25,atk:40,tech:0,pref:3,color:0xffa94d,radius:1.9,
+    basic:{type:'melee',dmg:40,rate:1.3,range:4,push:1.5},desc:'Naloží hráči břemeno, které po 6 s vybuchne. Nositel břemene musí utéct od ostatních.'},
+  manticore:{name:'Mantikora',title:'Jedový lovec',hp:7800,speed:7.2,mass:540,def:.18,atk:34,tech:0,pref:2.5,color:0xb6ff3d,radius:1.7,
+    basic:{type:'melee',dmg:32,rate:.95,range:3.6,push:.8,poison:true},desc:'Rychlé skoky, jedové žihadlo a mlha. Pod 30 % HP zuří a zrychlí se.'},
+  seraph:{name:'Serafín',title:'Šestikřídlý',hp:7400,speed:5.6,mass:450,hover:1,def:.12,atk:20,tech:0,pref:11,color:0xfff1a8,radius:1.5,
     basic:{type:'shot',dmg:19,rate:1,speed:28,range:24,size:1.6},desc:'Kopí světla v liniích. Dvakrát vzlétne, je nedotknutelný a z nebe padá světlo.',invTxt:'Ve vzduchu · uhýbejte dopadům světla'},
-  archon:{name:'Archon',title:'Soudce relikvií',hp:10800,speed:5,def:.28,atk:46,tech:0,pref:4,color:0xff4d6d,radius:2.1,
-    basic:{type:'melee',dmg:46,rate:1.4,range:4.6},desc:'Rozsudek spálí polovinu arény, gravitace přitáhne tým k úderu. V polovině HP povolá soudní hlídače.'}
+  archon:{name:'Archon',title:'Soudce relikvií',hp:10800,speed:5,mass:1600,def:.28,atk:46,tech:0,pref:4,color:0xff4d6d,radius:2.1,
+    basic:{type:'melee',dmg:46,rate:1.4,range:4.6,push:1.8},desc:'Rozsudek spálí polovinu arény, gravitace přitáhne tým k úderu. V polovině HP povolá soudní hlídače.'}
 };
 export const BOSS_KEYS=Object.keys(BOSSES);
 

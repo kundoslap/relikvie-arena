@@ -66,6 +66,7 @@ function heroGeometry(k,H,A,skin){
 }
 
 // ---------- animation ----------
+const GAIT=Math.PI/2; // where in the running cycle the body leans over the standing leg
 const LOWER=/^(hips|leg|shin|foot|coat|chain)/;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
 class Player{
@@ -83,6 +84,8 @@ class Player{
   // one-shot clips: 'atk' and 'cast' move the upper body; 'ult' and 'land' the whole hero while it stands
   play(k){if(!this.H.c[k]){if(k!=='ult')return;k='cast'}if(k==='atk'&&this.one?.k==='ult'&&this.one.t<.65)return;this.one={k,t:0}}
   hurt(){if(this.hit>.6)this.hit=0}
+  // a blow or the kick of the own weapon: a sudden turn of the upper body to the side (x, z) seen from the hero
+  jolt(x,z){this.sw[2]=Math.max(-5,Math.min(5,this.sw[2]+z));this.sw[3]=Math.max(-5,Math.min(5,this.sw[3]-x))}
   sample(k,f,w,mask){
     const c=this.H.c[k],T=this.t,Q=this.q,nb=c.b.length,x=Math.max(0,Math.min(1,f))*(c.n-1),i=Math.min(c.n-2,Math.floor(x)),r=x-i;
     for(let j=0;j<c.q0.length;j++)T[j]=c.q0[j]/32767;
@@ -97,10 +100,13 @@ class Player{
   // tilts a bone around its own x and z axis by small angles
   tilt(i,ax,az){if(i<0)return;const o=i*4,Q=this.q,x=Q[o],y=Q[o+1],z=Q[o+2],w=Q[o+3],a=ax/2,b=az/2;Q[o]=x+w*a+y*b;Q[o+1]=y+z*a-x*b;Q[o+2]=z+w*b-y*a;Q[o+3]=w-x*a-z*b}
   // Weight: a sudden start, stop or turn throws the body and everything loose on it the other way; a spring brings it back.
+  // `w` is the square root of the mass in units of 100 kg: the body of a heavy hero swings slower and longer.
   sway(dt,sp,dir){
-    const vx=Math.sin(dir)*sp,vz=Math.cos(dir)*sp,s=this.sw,h=Math.min(dt,.04);this.vx+=(vx-this.vx)*Math.min(1,h*7);this.vz+=(vz-this.vz)*Math.min(1,h*7);
-    const tx=Math.max(-.3,Math.min(.3,(vz-this.vz)*.055)),tz=Math.max(-.3,Math.min(.3,-(vx-this.vx)*.055));
-    s[2]+=((tx-s[0])*130-s[2]*13)*h;s[3]+=((tz-s[1])*130-s[3]*13)*h;s[0]+=s[2]*h;s[1]+=s[3]*h;
+    const vx=Math.sin(dir)*sp,vz=Math.cos(dir)*sp,s=this.sw,h=Math.min(dt,.04),w=this.w||1,f=Math.min(1,h*7/w);this.vx+=(vx-this.vx)*f;this.vz+=(vz-this.vz)*f;
+    const tx=Math.max(-.3,Math.min(.3,(vz-this.vz)*.055)),tz=Math.max(-.3,Math.min(.3,-(vx-this.vx)*.055)),K=130/(w*w),D=13/w;
+    s[2]+=((tx-s[0])*K-s[2]*D)*h;s[3]+=((tz-s[1])*K-s[3]*D)*h;
+    // a heavy hero rolls from one leg to the other with every step
+    const r=this.run*Math.max(0,w-.92)*.16;if(r>.004){const a=Math.sin(this.phase*Math.PI*2+GAIT)*r;this.tilt(this.spine,0,a);this.tilt(this.at('head'),0,-a*.7)}s[0]+=s[2]*h;s[1]+=s[3]*h;
     this.loose??=['cape','cape2','coat','tail','tail2','chain','mastL','mastR'].map(this.at);
     if(Math.abs(s[0])+Math.abs(s[1])>.002){this.tilt(this.spine,s[0]*.8,s[1]*.8);this.tilt(this.at('head'),-s[0]*.45,-s[1]*.45);for(const i of this.loose)this.tilt(i,-s[2]*.05+s[0]*.6,-s[3]*.05+s[1]*.6)}
   }

@@ -189,7 +189,8 @@ function dropView(v){if(v.bombMesh){scene.remove(v.bombMesh);v.bombMesh.material
 function onRoster(list){
   G.roster=new Map(list.map(u=>[u.i,u]));
   for(const u of list)ensureView(u);
-  for(const v of [...views.values()])if(!G.roster.has(v.id))dropView(v);
+  // a destroyed machine or boss leaves the list at once, but its last moments are drawn a little later: it stays until it has fallen
+  for(const v of [...views.values()])if(!G.roster.has(v.id)){if(v.kind==='h'||!v.placed)dropView(v);else v.gone??=performance.now()}
 }
 // Únos relikvie: a stand with a beam in each fortress and the two team relics
 let flagMeshes=[];
@@ -385,7 +386,7 @@ function clearWorld(){
   for(const map of [projMeshes,zoneMeshes,beamMeshes,ringMeshes,lootMeshes]){for(const m of map.values()){scene.remove(m);m.traverse(o=>releaseMat(o.material))}map.clear()}
   for(const m of pointMeshes)scene.remove(m.g);pointMeshes=[];
   fxList.forEach(dropFx);fxList=[];parts.length=0;flashes.length=0;floaters.forEach(f=>f.el.remove());floaters=[];$('#feed').innerHTML='';
-  Object.assign(G,{roster:new Map(),snaps:[],last:null,evq:[],stats:[],ended:false,pred:null,show:null,hist:[],pendingCast:[],you:0,slotsFor:'',tut:null});
+  Object.assign(G,{roster:new Map(),snaps:[],last:null,evq:[],stats:[],ended:false,pred:null,show:null,hist:[],pendingCast:[],you:0,slotsFor:'',tut:null,fin:null});
   tutMarker(null);$('#hud').classList.remove('tut');$('#tut').hidden=true;clearSignals();
   relicMesh.visible=false;relicLight.intensity=0;removeCart();removeBall();
 }
@@ -400,7 +401,7 @@ function clockSample(serverMs){
   NET.off=Math.max(s,NET.off-.05);NET.jit+=((NET.off-s)-NET.jit)*.05;
   const want=Math.min(320,Math.max(90,1000/15*1.2+NET.jit*2.2+15));NET.delay+=(want-NET.delay)*(want>NET.delay?.2:.01);
 }
-function renderTime(){return G.mode==='on'?(NET.off==null?0:performance.now()+NET.off-NET.delay):(G.M?(G.M.time+G.acc)*1000-TICK*1000:0)}
+function renderTime(){return G.mode==='on'?(NET.off==null?0:performance.now()+NET.off-NET.delay):(G.M?(G.M.time+G.acc+(G.fin?.el||0))*1000-TICK*1000:0)}
 // Server time of the world currently on screen; the server uses it to judge hits where the player saw the targets.
 function viewTime(){
   const rt=renderTime(),S=G.snaps;if(!S.length)return 0;
@@ -438,7 +439,7 @@ function reconcile(s){
   const me=s.me,mu=me&&s.um.get(me.i),info=me&&G.roster.get(me.i);
   if(!me||!mu||mu.d||mu.hid||(mu.fl&128)||!info||info.kind!=='h'){G.pred=null;G.hist=[];return}
   const p=G.pred||{radius:info.k==='guardian'?.85:.7,dash:null,st:{},mods:{}};
-  p.x=me.x;p.z=me.z;p.lx=null;p.vx=me.vx;p.vz=me.vz;p.spd=me.spd;p.st={slow:me.ss[0],stun:me.ss[1],cloak:me.ss[2]};
+  p.x=me.x;p.z=me.z;p.lx=null;p.vx=me.vx;p.vz=me.vz;p.px=me.px||0;p.pz=me.pz||0;p.kg=me.kg;p.spd=me.spd;p.st={slow:me.ss[0],stun:me.ss[1],cloak:me.ss[2]};
   G.hist=G.hist.filter(h=>h.seq>me.q);
   const map=MAPS[G.info.map];for(const h of G.hist)S.walk(p,h.mx,h.mz,TICK,s.st==='countdown',map);
   if(!G.pred){G.pred=p;G.show={x:p.x,z:p.z}}
@@ -487,7 +488,8 @@ function atkSound(e,v){
 }
 const EV={
   dmg:e=>{floatText(e,e.a,e.o?'dot':e.s&&e.s===G.you?'out':e.g===G.you?'in':'dmg');burst(e,e.c,e.o?2:9,e.o?4:8,3,.35);if(!e.o){flashFx(e,e.c,e.a>=40?1.5:.9,.14);lightFx(e,e.c,4,.8,.16)}
-    const v=views.get(e.g);if(v&&!e.o){if(v.flash<.03)v.flash=.14;if(e.a>=12)v.model.hero?.hurt()}if(e.g===G.you&&!e.o){G.shake=Math.max(G.shake,Math.min(.6,e.a/80));if(e.a>=40){screenFlash(.5);buzz(25,250)}}
+    const v=views.get(e.g);if(v&&!e.o){if(v.flash<.03)v.flash=.14;if(e.a>=12)v.model.hero?.hurt();
+      const s=views.get(e.s);if(s&&s!==v){const dx=v.x-s.x,dz=v.z-s.z,l=Math.hypot(dx,dz)||1;v.hd={x:dx/l,z:dz/l,a:e.a,t:performance.now()};if(!s.hid)kick(v,dx,dz,.5+Math.min(3,e.a/20))}}if(e.g===G.you&&!e.o){G.shake=Math.max(G.shake,Math.min(.6,e.a/80));if(e.a>=40){screenFlash(.5);buzz(25,250)}}
     if(!e.o){if(e.g===G.you)ui('hitIn',{gap:.09,vol:Math.min(1.1,.5+e.a/60)});else if(e.s===G.you)ui('hitOut',{gap:.04,big:e.a>=60,vol:.8});else sfx('hit',e,{gap:.05,vol:.8})}},
   heal:e=>{floatText(e,'+'+e.a,'heal');if(e.g===G.you&&e.a>=8)ui('heal',{gap:.5,vol:.7})},
   txt:e=>floatText(e,e.s,e.c),
@@ -497,7 +499,11 @@ const EV={
     if(v.kind==='b')ui('bossDeath',{gap:.2});else if(e.g===G.you)ui('died');else sfx('death',e,{npc:v.kind==='n',gap:.04,vol:.9})},
   recap:e=>{if(e.only===G.you)showRecap(e)},
   // levels: a landing after a drop, a jump pad launch
-  land:e=>{views.get(e.g)?.model.hero?.play('land');burst(e,0x9fb2ff,10,4,1.5,.45,.15);ringFx(e,0x9fb2ff,.3,1.8,.35,.6);if(e.g===G.you)G.shake=Math.max(G.shake,.25);if(e.g===G.you)ui('land');else sfx('land',e,{gap:.08,vol:.7})},
+  land:e=>{const v=views.get(e.g),w=v?heft(v):1,o={rate:Math.max(.7,1.1-.12*w)};if(v)v.dipV=(v.dipV||0)-1.6;v?.model.hero?.play('land');burst(e,DUST,6+w*8|0,3+w*1.4,1.5,.45,.15);ringFx(e,0x9fb2ff,.3,1.2+w*.8,.35,.6);
+    if(e.g===G.you){G.shake=Math.max(G.shake,.15+.12*w);ui('land',o)}else sfx('land',e,{...o,gap:.08,vol:.6+.12*w})},
+  // someone was thrown at a wall or at another unit; p is the speed in m/s
+  thud:e=>{const v=views.get(e.g),k=Math.min(1,e.p/22);burst(e,DUST,6+k*14|0,2.5+k*4,2,.45,.6);ringFx(e,0xdfe8ff,.2,.9+k,.25,.6);v?.model.hero?.hurt();
+    if(e.g===G.you){G.shake=Math.max(G.shake,.15+k*.3);buzz(20,250)}sfx('land',e,{gap:.06,vol:.6+k*.5,rate:1.15-.4*k})},
   jump:e=>{const c=0x5dffd8;burst(e,c,26,4,9,.7,.3);ringFx(e,c,.3,2.6,.45);if(e.g===G.you)ui('jump');else sfx('jump',e,{gap:.05,vol:.7})},
   tp:e=>{const c=0x7df9ff,to={x:e.x,z:e.z};burst({x:e.x0,z:e.z0},c,24,5,5,.6,.3);ringFx({x:e.x0,z:e.z0},c,.3,2.5,.4);burst(to,c,30,5,6,.7,.4);ringFx(to,c,.3,3,.45);
     if(e.g===G.you)ui('warp',{vol:.8});else sfx('warp',to,{gap:.05,vol:.6})},
@@ -519,7 +525,9 @@ const EV={
     else if(e.k==='boss'){feed(`<span class="g">${esc(e.n)} poražen</span>`);banner(`${e.n} poražen`,e.a?`Rozhodující zásah: ${nameOf(e.a)}`:'',3,'var(--gold)');ui('relicMine',{dur:1.2})}
   },
   relicUp:()=>{ringFx({x:0,z:0},0xffc66d,.5,6,.8);columnFx({x:0,z:0},0xffc66d);banner('Relikvie se objevila','Střed arény · +1 bod a dočasná síla',2.4);ui('relicUp',{dur:1})},
-  atk:e=>{const v=views.get(e.i);if(!v)return;if(e.s===5){v.emote=null;sfx('evade',v,{key:e.i,gap:.05,vol:e.i===G.you?1:.55,k:v.k});return}v.attackAnim=1;v.model.hero?.play(e.s===3?'ult':e.s>=1?'cast':'atk');atkSound(e,v)},
+  atk:e=>{const v=views.get(e.i);if(!v)return;if(e.s===5){v.emote=null;sfx('evade',v,{key:e.i,gap:.05,vol:e.i===G.you?1:.55,k:v.k});return}v.attackAnim=1;v.model.hero?.play(e.s===3?'ult':e.s>=1?'cast':'atk');atkSound(e,v);
+    // a shot kicks back, a blow pulls the body after it
+    if(e.s==null){const B=defOf(v).basic,k=B?.type==='melee'?.5+heft(v)*.35:-Math.min(1.1,.25+(B?.dmg||10)*.03);kick(v,Math.sin(v.f),Math.cos(v.f),k)}},
   arc:e=>arcFx(e,e.f,e.c,e.r),
   slash:e=>slashFx(e,e.f,e.c,e.tl),
   ring:e=>ringFx(e,e.c,e.a,e.b,e.d),
@@ -812,7 +820,7 @@ function rangeTick(ev){
     setTxt('rDps',R.hits.length?Math.round(R.hits.reduce((s,h)=>s+h.a,0)/span):0);setTxt('rTot',R.total);setTxt('rMax',R.max);setTxt('rTime',Math.round(M.time-R.t0)+' s')}
 }
 function stepLocal(dt){
-  if(!G.M||G.paused||G.ended)return;
+  if(!G.M||G.paused||G.ended||G.fin)return;
   G.acc+=Math.min(dt,.1);
   while(G.acc>=TICK){G.acc-=TICK;
     if(G.mode==='off')inputTick();
@@ -821,7 +829,7 @@ function stepLocal(dt){
     const ev=G.M.events;G.M.events=[];if(G.tut)tutTick(ev);if(G.range)rangeTick(ev);ingest(S.snapshotFor(G.M,G.you,ev));
     if(G.M.state==='end'){
       if(G.mode==='menu'){if(G.trailer){G.trailer.mi++;startTrailer()}else startAttract();return}
-      showEnd({winner:G.M.winner,score:G.M.score,stats:S.stats(G.M),wave:G.M.wave,mode:G.M.mode,log:G.M.log});Hub.showRewards({guest:true});return}
+      atEnd(()=>{showEnd({winner:G.M.winner,score:G.M.score,stats:S.stats(G.M),wave:G.M.wave,mode:G.M.mode,log:G.M.log});Hub.showRewards({guest:true})});return}
   }
 }
 
@@ -885,7 +893,7 @@ function onNet(m){
       if(R.until){stopResume();Hub.toast('Spojení obnoveno, jsi zpět ve hře.')}
       if(!m.solo){try{history.replaceState(null,'','?room='+m.code)}catch{}}
       if(m.state==='match'){if(G.mode!=='on')enterOnlineMatch()}
-      else if(m.solo){if(G.ended)closeWs()}
+      else if(m.solo){if(G.ended||G.fin)closeWs()}
       else{if(G.mode==='on')startAttract();G.ended=false;showOnly('lobby');renderLobby()}
       break;
     case 'roster':if(G.mode!=='on')enterOnlineMatch();if(m.info&&(m.info.map!==G.info.map||m.info.mode!==G.info.mode||!pointMeshes.length&&m.info.mode==='control'))setInfo(m.info);G.info=m.info||G.info;onRoster(m.units);break;
@@ -893,9 +901,9 @@ function onNet(m){
     case 'specStart':{const first=!G.spec;G.spec=m;if(G.mode!=='on'){enterOnlineMatch();G.spec=m}if(first)Hub.toast('Sledování zápasu · Q/E přepíná hráče, Esc menu');renderSpecBar();break}
     case 'specEnd':{const msg=m.msg;toHub();Hub.toast(msg||'Sledování skončilo.');break}
     case 'stats':G.stats=m.stats;break;
-    case 'end':saveRejoin(null);showEnd(m);Hub.showRewards(null);break;
+    case 'end':saveRejoin(null);atEnd(()=>{showEnd(m);Hub.showRewards(null)});break;
     case 'resumeFail':giveUp(m.msg);break;
-    case 'rewards':Hub.showRewards(m);if(m.profile)Hub.setProfile(m.profile);if(m.levelUps?.length||m.achNew?.length)setTimeout(()=>Snd.play('levelUp',null,{ui:true}),1400);break;
+    case 'rewards':if(G.fin){atEnd(()=>onNet(m));break}Hub.showRewards(m);if(m.profile)Hub.setProfile(m.profile);if(m.levelUps?.length||m.achNew?.length)setTimeout(()=>Snd.play('levelUp',null,{ui:true}),1400);break;
     case 'chat':Social.roomMsg(m);break;
     case 'chatHist':Social.roomHist(m.list||[]);break;
     case 'pong':G.ping=Math.round(performance.now()-m.t);$('#netInfo').textContent=`online · ping ${G.ping} ms · výkyvy ${Math.round(NET.jit)} ms`;break;
@@ -1070,6 +1078,16 @@ function podium(m,w,pve,endless,myTeam){
   box.querySelector('div').innerHTML=[1,0,2].map(i=>L[i]?`<span class="t${L[i].t}">${L[i].i===best?'<i>MVP</i>':''}<b translate="no">${esc(L[i].n)}</b></span>`:'<span></span>').join('');
   setPodium(L,won?'win':pve?'lose':null);
 }
+// When the match ends with the fall of a boss, the results come after it has hit the floor and the winners cheer meanwhile.
+// Whatever else the server sends about the results waits in the same line (G.fin.run).
+const FIN=2.6;
+function atEnd(show){
+  if(G.fin){G.fin.run.push(show);return}
+  if(document.hidden||!G.evq.some(q=>q.e.t==='death'&&views.get(q.e.g)?.kind==='b')){show();return}
+  G.fin={t:FIN,el:0,run:[show]};mouseDown=false;touchAtk=false;const now=performance.now();
+  for(const v of views.values())if(v.kind==='h'&&!v.dead)v.emote={k:'cheer',t0:now+600,until:now+FIN*1000};
+}
+function finTick(dt){const F=G.fin;if(!F)return;if(!G.paused){F.t-=dt;F.el+=dt}if(F.t<=0){G.fin=null;for(const f of F.run)f()}}
 function showEnd(m){
   G.ended=true;mouseDown=false;touchAtk=false;
   const me=G.roster.get(G.you),myTeam=me?me.t:0,w=m.winner,pve=!MODES[m.mode||G.info.mode]?.pvp;
@@ -1308,28 +1326,76 @@ function emoteAnim(v,M,sp){
     M.armL.rotation.x=-1.4+Math.sin(s*8)*.9;M.armR.rotation.x=-1.4-Math.sin(s*8)*.9;M.armL.rotation.z=.6;M.armR.rotation.z=-.6;
     if(M.legL){M.legL.rotation.x=Math.sin(s*8)*.5;M.legR.rotation.x=-Math.sin(s*8)*.5}}
 }
+// ---------- weight ----------
+// What a unit weighs shows in how its body moves: it leans into a start, a stop and a turn, gives way to a blow and swings back on
+// a spring. A heavy one does all of that slower, steps harder and raises more dust. (How fast it moves is up to WEIGHT in sim.js.)
+const DUST=0x8f9cbc,defOf=v=>(v.kind==='h'?CLASSES:v.kind==='b'?BOSSES:S.NPCS)[v.k]||{};
+const heft=v=>v.w??=Math.sqrt((defOf(v).mass||100)/100);
+// a sudden push of the body along (dx, dz), k in rad/s for a unit of 100 kg
+function kick(v,dx,dz,k){
+  const l=Math.hypot(dx,dz),L=v.lean;if(!L||l<.01)return;k/=Math.min(2.5,heft(v))*l;L[2]=Math.max(-4,Math.min(4,L[2]+dx*k*.55));L[3]=Math.max(-4,Math.min(4,L[3]+dz*k*.55));
+  if(v.model.hero){const a=v.model.root.rotation.y,c=Math.cos(a),s=Math.sin(a);v.model.hero.jolt((c*dx-s*dz)*k,(s*dx+c*dz)*k)}
+}
+// lean: [x, z, their speeds, the smoothed velocity x, z], all in the directions of the arena
+function weighBody(v,M,st,dt,sp,amp){
+  const L=v.lean??=[0,0,0,0,v.vx,v.vz],w=heft(v),g=Math.min(1.9,Math.sqrt(w)),h=Math.min(dt,.04),kx=st.kx||0,kz=st.kz||0,push=Math.hypot(kx,kz),f=Math.min(1,h*7/g);
+  L[4]+=(v.vx-L[4])*f;L[5]+=(v.vz-L[5])*f;
+  const dx=v.vx-L[4],dz=v.vz-L[5],q=(M.boss?.075:M.hero?.045:.055)*(st.fl&128?.4:1),fly=M.hover?.034:0;let tx=dx*q+v.vx*fly+kx*.024,tz=dz*q+v.vz*fly+kz*.024;
+  const l=Math.hypot(tx,tz),max=push>1?.42:.3;if(l>max){tx*=max/l;tz*=max/l}
+  const K=120/(g*g),D=11/g;L[2]+=((tx-L[0])*K-L[2]*D)*h;L[3]+=((tz-L[1])*K-L[3]*D)*h;L[0]+=L[2]*h;L[1]+=L[3]*h;
+  // steps press the body down, a big machine also rolls from one leg to the other
+  v.dipV=(v.dipV||0)+(-(v.dip||0)*300/(g*g)-(v.dipV||0)*16/g)*h;v.dip=(v.dip||0)+v.dipV*h;
+  const a=M.root.rotation.y,c=Math.cos(a),s=Math.sin(a),B=M.body,roll=M.legL&&w>1.3?Math.sin(v.phase)*Math.min(.07,.02*w)*amp:0;
+  B.rotation.x=(M.legL?amp*.08:0)+s*L[0]+c*L[1];B.rotation.z=-(c*L[0]-s*L[1])+roll;
+  if(M.hero?M.drop==null:!M.legL&&!M.hover)B.position.y=0;B.position.y+=v.dip;
+  // sliding feet raise dust: a hard stop, a sharp turn, a push
+  if(M.hover||v.airY>1||st.fl&(32|128))return;const slide=Math.hypot(dx,dz);
+  if(push>3?Math.random()<dt*45:slide>4.6/g&&(sp>2||slide>6)&&Math.random()<dt*16*w)burst({x:v.x+rnd(-.3,.3),z:v.z+rnd(-.3,.3)},DUST,push>3?3:1+w|0,1.2+w*.5,.7,.4,.05);
+}
+// a heavy step: the body drops, dust, and the floor shakes when it is a boss near by
+function heavyStep(v,M,amp){
+  const w=heft(v);v.dipV=(v.dipV||0)-.3*w*amp;if(w<1.25||v.airY>1||v.fl&32)return;
+  const a=v.f+Math.PI/2,o=(v.stepN%2?1:-1)*(M.boss?.7:.25);burst({x:v.x+Math.sin(a)*o,z:v.z+Math.cos(a)*o},DUST,1+w*2|0,.8+w*.6,.4+w*.2,.42,.05);
+  if(!M.boss)return;const p=myPos(),d=Math.hypot(v.x-p.x,v.z-p.z);if(G.mode!=='menu'&&d<20)G.shake=Math.max(G.shake,Math.min(.2,.05*w)*(1-d/20)*amp);
+}
 // ---------- per-frame unit visuals ----------
 // a destroyed hero falls where it stood, then its armour fades out and rises as sparks
 const FADE=.55;
 function dieVisual(v,M,dt){
-  const b=v.bar,c=(CLASSES[v.k]||S.BOSSES[v.k]||S.NPCS[v.k])?.color||0xffffff,FALL=M.hero?1.15:M.boss?.9:.3;b.el.style.display='none';
-  if(!v.dying){v.dying=true;v.placed=false;v.emote=null;if(M.hero){M.hero.reset();M.hero.die=0}M.fall=0;M.y0=M.body.position.y;for(const o of [M.bubble,M.halo,M.stun,M.meRing,M.ring])o.visible=false;if(M.ice)M.ice.visible=false;for(const m of M.flash)m.emissive.setRGB(0,0,0)}
-  M.fall+=dt;v.fresh=true;const k=(M.fall-FALL)/FADE;if(k>=1){M.root.visible=false;return}
-  M.root.visible=true;if(M.hero)M.hero.update(dt);else{const q=Math.min(1,M.fall/FALL),e=q*q;M.body.rotation.x=-e*(M.legL?1.2:.5);M.body.rotation.z=e*.25;M.body.position.y=M.y0*(1-e)+(M.y0>1?.4*e:.25*e)}
+  const b=v.bar,c=(CLASSES[v.k]||S.BOSSES[v.k]||S.NPCS[v.k])?.color||0xffffff,FALL=M.hero?1.15:M.boss?.75+.14*heft(v):.24+.14*heft(v);b.el.style.display='none';
+  if(!v.dying){v.dying=true;v.placed=false;v.emote=null;if(M.hero){M.hero.reset();M.hero.die=0}M.fall=0;v.slide=[v.vx*.6+(v.kx||0),v.vz*.6+(v.kz||0)];v.lean=null;v.dip=v.dipV=0;M.y0=M.body.position.y;for(const o of [M.bubble,M.halo,M.stun,M.meRing,M.ring])o.visible=false;if(M.ice)M.ice.visible=false;for(const m of M.flash)m.emissive.setRGB(0,0,0)}
+  M.fall+=dt;v.fresh=true;const k=(M.fall-FALL)/(FADE*(M.boss?1.6:1));if(k>=1){M.root.visible=false;if(v.gone)dropView(v);return}
+  const hd=v.hd;if(hd&&M.fall<.2){v.hd=null;if(performance.now()-hd.t<400){const s=v.slide,w=heft(v),k=Math.min(8,hd.a/(w*w)*.17);s[0]+=hd.x*k;s[1]+=hd.z*k;const l=Math.hypot(s[0],s[1]);if(l>11){s[0]*=11/l;s[1]*=11/l}}}
+  {const s=v.slide,l=Math.hypot(s[0],s[1]);if(l>.05){const n=Math.max(0,l-24*dt)/l,to={x:v.x+s[0]*dt,z:v.z+s[1]*dt,radius:.5,lx:null},y=gy(v.x,v.z);S.collide(to,MAPS[G.info.map]);
+    if(Math.abs(gy(to.x,to.z)-y)<.5){v.x=to.x;v.z=to.z;M.root.position.x=v.x;M.root.position.z=v.z;M.root.position.y+=gy(v.x,v.z)-y;s[0]*=n;s[1]*=n}else s[0]=s[1]=0}}
+  if(M.hero){const k=1-Math.min(1,dt*7);M.body.rotation.x*=k;M.body.rotation.z*=k;M.body.position.y*=k}
+  M.root.visible=true;if(M.hero)M.hero.update(dt);else{
+    // a machine topples the way the last blow threw it (without one backwards), slowly at first, and the floor feels it
+    if(!v.topple){const s=v.slide,l=Math.hypot(s[0],s[1]);v.topple=l>.3?[s[0]/l,s[1]/l]:[-Math.sin(v.f),-Math.cos(v.f)];
+      // a long body on many legs rolls over on its side, whichever way it was hit
+      if(v.k==='manticore'||v.k==='matrona'){const a=M.root.rotation.y,c=Math.cos(a),n=Math.sin(a),k=c*v.topple[0]-n*v.topple[1]<0?-1:1;v.topple=[c*k,-n*k]}}
+    const q=Math.min(1,M.fall/FALL),e=q**2.6,a=M.root.rotation.y,cs=Math.cos(a),sn=Math.sin(a),A=e*(M.hover?.55:1.3),[x,z]=v.topple;
+    M.body.rotation.x=(sn*x+cs*z)*A;M.body.rotation.z=-(cs*x-sn*z)*A;M.body.position.y=M.y0*(1-e)+(M.y0>1?.4*e:.3*e)}
+  if(!v.crashed&&M.fall>=(M.hero?.62:FALL)){v.crashed=true;const w=heft(v),o=M.boss&&!M.hover?1.8:M.hero||M.hover?0:.8,at={x:v.x+(v.topple?.[0]||0)*o,z:v.z+(v.topple?.[1]||0)*o};
+    burst(at,DUST,5+w*9|0,2+w*1.6,1+w*.5,.5,.1);ringFx(at,0x9fb2ff,.3,1+w*1.1,.4,.5);if(M.boss&&nearMe(at,24))G.shake=Math.max(G.shake,.3+.12*w);
+    if(M.boss)sfx('boom',at,{s:.6+w*.3,gap:.1,range:60});else sfx('land',at,{key:v.id,gap:.05,vol:.45+.15*w,rate:Math.max(.7,1.2-.22*w)})}
   const op=k<=0?1:1-k;for(const m of M.mats)m.opacity=op;
   if(M.drone){M.drone.position.y=Math.max(.3,M.drone.position.y-dt*3);M.drone.rotation.z+=dt*2}
   if(k>0&&Math.random()<dt*60)burst({x:v.x+rnd(-.7,.7),z:v.z+rnd(-.7,.7)},c,1,.4,2.6,.7,rnd(.1,.6));
 }
+const FALLEN={d:1};
 function unitVisual(v,st,dt,t){
-  const M=v.model,b=v.bar;
+  const M=v.model,b=v.bar;if(v.gone&&!st){if(performance.now()-v.gone>6000)return dropView(v);st=FALLEN}
+  if(G.fin&&st&&!st.d&&!st.hid)st={...st,vx:0,vz:0,kx:0,kz:0};
   v.dead=!st||!!st.d;v.hid=!!(st&&st.hid);
   if(v.bombMesh)v.bombMesh.visible=false;
   if(v.dead&&!v.hid&&st&&(v.placed||v.dying)){dieVisual(v,M,dt);return}
-  if(v.dying){v.dying=false;M.body.rotation.x=M.body.rotation.z=0;M.hero?.reset()}
+  if(v.dying){v.dying=v.crashed=false;v.topple=null;M.body.rotation.x=M.body.rotation.z=0;M.hero?.reset()}
+  if(!v.placed){v.lean=null;v.dip=v.dipV=0}
   if(v.dead||v.hid){M.root.visible=false;b.el.style.display='none';v.placed=false;v.fresh=true;return}
   const own=v.id===G.you&&G.show;
   if(own){v.x=G.show.x;v.z=G.show.z}else{v.x=st.x;v.z=st.z}
-  v.vx=st.vx;v.vz=st.vz;v.h=st.h;v.s=st.s;v.fl=st.fl;
+  v.vx=st.vx;v.vz=st.vz;v.kx=st.kx||0;v.kz=st.kz||0;v.h=st.h;v.s=st.s;v.fl=st.fl;
   if(!v.placed){M.root.rotation.y=st.f;v.placed=true}
   if(v.id===G.you&&!isTouch&&!(st.fl&129)){const dx=mouseWorld.x-v.x,dz=mouseWorld.z-v.z;if(dx*dx+dz*dz>.01)v.f=Math.atan2(dx,dz);else v.f=st.f}else v.f=st.f;
   M.root.visible=true;M.ring.visible=true;v.airY=(v.airY||0)+((st.fl&512?6:0)-(v.airY||0))*Math.min(1,dt*2.5);
@@ -1339,19 +1405,20 @@ function unitVisual(v,st,dt,t){
   M.root.position.set(v.x,v.airY+v.gy,v.z);
   if(st.fl&1024){if(!v.bombMesh){v.bombMesh=new THREE.Mesh(RING_GEO,fxMat(0xffa94d,2));v.bombMesh.rotation.x=-Math.PI/2;scene.add(v.bombMesh)}
     v.bombMesh.visible=true;v.bombMesh.position.set(v.x,.12+v.gy,v.z);v.bombMesh.scale.setScalar(6);v.bombMesh.material.opacity=.45+.4*Math.abs(Math.sin(t*7))}
-  M.root.rotation.y=lerpAng(M.root.rotation.y,v.f,Math.min(1,dt*(M.boss?6:16)));
+  M.root.rotation.y=lerpAng(M.root.rotation.y,v.f,Math.min(1,dt*(v.id===G.you?16:M.boss?14/Math.sqrt(heft(v)+.6):15/Math.sqrt(heft(v)))));
   const sp=Math.hypot(v.vx,v.vz),amp=Math.min(1,sp/4);v.phase+=M.hero?cadence(sp,M.hero.H.run)*dt*Math.PI*2:sp*dt*(M.boss?.9:1.5);const sw=Math.sin(v.phase)*amp*.7;
   // a step every half of the walking cycle: your own, others near by, and the heavy ones of a boss
-  const half=Math.floor(v.phase/Math.PI);if(half!==v.stepN){v.stepN=half;if(amp>.45&&(M.legL||M.hero)&&v.airY<1&&!(st.fl&32))sfx('step',v,{key:v.id,gap:.12,boss:!!M.boss,vol:M.boss?1:v.id===G.you?.75:.9,range:M.boss?45:15,ui:v.id===G.you})}
+  const half=Math.floor(v.phase/Math.PI);if(half!==v.stepN){v.stepN=half;if(amp>.45&&!M.hover&&v.airY<1){heavyStep(v,M,amp);
+    if((M.legL||M.hero||M.boss)&&!(st.fl&32))sfx('step',v,{key:v.id,gap:.12,boss:!!M.boss,rate:M.boss?Math.max(.8,1.45-.16*heft(v)):Math.max(.78,1.28-.28*heft(v)),vol:(M.boss?1:v.id===G.you?.75:.9)*(M.boss?1:.6+.4*heft(v)),range:M.boss?45:15,ui:v.id===G.you})}}
   if(M.legL){M.legL.rotation.x=sw;M.legR.rotation.x=-sw}
   v.attackAnim=Math.max(0,v.attackAnim-dt*5);
   if(M.armL){M.armL.rotation.x=-sw*.6;M.armR.rotation.x=sw*.6-v.attackAnim*1.5}
-  if(M.legL){M.body.position.y=Math.abs(Math.sin(v.phase))*.06*amp;M.body.rotation.x=amp*.08}
+  if(M.legL)M.body.position.y=Math.abs(Math.sin(v.phase))*.06*amp;
   emoteAnim(v,M,sp);
   if(M.hero)M.hero.update(dt,v.airY>1?0:sp,Math.atan2(v.vx,v.vz)-M.root.rotation.y,!!(st.fl&1),st.fl&262144||v.airY>1||M.drop>0?2:st.fl&128?1:0);
   // a hero comes into the arena from above, down a beam in the colour of the team
   if(M.drop!=null){M.drop=Math.max(0,M.drop-dt/.3);M.body.position.y=5*M.drop*M.drop;if(!M.drop){M.drop=null;M.hero?.play('land')}}
-  M.anim?.(dt,t,sp,amp);
+  M.anim?.(dt,t,sp,amp);weighBody(v,M,st,dt,sp,amp);
   if(M.fx)skinTrail(v,M.fx,sp,dt);
   if(M.drone){M.drone.position.set(Math.sin(t*2+v.id)*.85,2.3+Math.sin(t*3)*.12,Math.cos(t*2+v.id)*.85);M.drone.rotation.y=Math.sin(t*1.3)*.6;M.drone.rotation.z=Math.sin(t*2+v.id)*.12}
   const op=st.fl&32?.25:st.fl&64?.55+.45*Math.sin(t*22):1;for(const m of M.mats)m.opacity=op;
@@ -1512,10 +1579,10 @@ function frame(now=performance.now()){
   if(arena)arena.marks.visible=G.mode==='menu';
   arena?.update(still?0:dt,t);
   if(G.mode==='off'||G.mode==='menu'&&!still)stepLocal(dt);
-  else if(G.mode==='on'&&!G.ended){G.inAcc+=dt;let n=0;while(G.inAcc>=TICK&&n<4){G.inAcc-=TICK;inputTick();n++}if(G.inAcc>TICK)G.inAcc=0}
+  else if(G.mode==='on'&&!G.ended&&!G.fin){G.inAcc+=dt;let n=0;while(G.inAcc>=TICK&&n<4){G.inAcc-=TICK;inputTick();n++}if(G.inAcc>TICK)G.inAcc=0}
   if(G.pred&&G.show){const dx=G.pred.x-G.show.x,dz=G.pred.z-G.show.z;if(dx*dx+dz*dz>16){G.show.x=G.pred.x;G.show.z=G.pred.z}else{const k=Math.min(1,dt*18);G.show.x+=dx*k;G.show.z+=dz*k}}
   else G.show=null;
-  const rt=renderTime();
+  finTick(dt);const rt=renderTime();
   soundFrame(dt);
   playEvents(rt);
   if(bannerT>0){bannerT-=dt;if(bannerT<=0)$('#banner').classList.remove('on')}

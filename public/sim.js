@@ -84,13 +84,13 @@ function spawnBoss(M,key,scale){
   return u;
 }
 function spawnAt(u,x,z,M){
-  u.x=x;u.z=z;u.lx=null;u.vx=u.vz=0;u.hp=u.maxHp;u.shield=0;u.energy=0;u.cds=[0,0,0];u.atkCd=rnd(.2,1);u.dead=false;u.respawn=0;
+  u.x=x;u.z=z;u.lx=null;u.vx=u.vz=u.px=u.pz=0;u.hp=u.maxHp;u.shield=0;u.energy=0;u.cds=[0,0,0];u.atkCd=rnd(.2,1);u.dead=false;u.respawn=0;
   u.st={stun:0,slow:0,silence:0,cloak:0,inv:.5,relic:0,bleed:null,hot:null,fieldAcc:0,hazAcc:0,nanite:null,decon:0,marked:0};u.ambush=0;u.dash=null;u.lastHit=null;u.lastHitT=-99;
   u.face=Math.atan2(-x,-z);collide(u,M.map);u.hist=[];
 }
 export function resetUnit(u,M){
   const b=M.map.bases[u.team],a=rnd(0,Math.PI*2),r=rnd(0,2.4);
-  u.x=b.x+Math.cos(a)*r;u.z=b.z+Math.sin(a)*r;u.vx=u.vz=0;u.face=u.team===0?Math.PI/2:-Math.PI/2;
+  u.x=b.x+Math.cos(a)*r;u.z=b.z+Math.sin(a)*r;u.vx=u.vz=u.px=u.pz=0;u.face=u.team===0?Math.PI/2:-Math.PI/2;
   u.hp=u.maxHp;u.dlog=[];u.ecd=0;u.scd=0;
   // Náskok (ultimate mastery 30): at least 15 % ultimate after every respawn
   if(u.mast?.[u.clsKey+':ult']?.b?.[4]===1)u.ult=Math.max(u.ult||0,15);u.shield=Math.max(u.pass.has('reserve')?60:0,u.uniq.has('setVault')?100:0);u.energy=u.uniq.has('capacitor')?100:Math.min(100,60+m(u,'start'));u.cds=[0,0,0];u.atkCd=0;u.dead=false;u.respawn=0;
@@ -104,6 +104,26 @@ const atk=(M,u)=>u.C.atk*(1+m(u,'atk')/100)*(u.ctrl==='bot'?M.diff.dmg:1)*u.dmgS
 const tech=(M,u)=>u.C.tech*(1+m(u,'tech')/100)*(u.ctrl==='bot'?M.diff.dmg:1);
 export const speedOf=u=>u.spd??u.C.speed*(1+(u.mods?.speed||0)/100)*(u.st.slow>0?.6:1)*(u.st.cloak>0?1.12:1)*(u.st.haste>0?u.st.hasteK||1.2:1)*(u.carry!=null?.85:1)*(u.ball?BALL.slow:1);
 const pw=(M,u)=>Math.max(atk(M,u),tech(M,u));
+// ---------- weight ----------
+// Units have a mass in kg (data.js); a carried relic adds to it. Legs give a limited force: `acc` m/s² and `rate` 1/s for a unit of
+// `ref` kg, less for a heavier one, so it takes longer to start, stop and turn; braking is a little stronger. Whatever floats has less grip.
+// A push gives a unit speed that friction (`fric` m/s²) takes away again: a light one slides further, one of `ref` kg exactly the given way.
+export const WEIGHT={ref:100,rate:12,acc:66,brake:1.1,hover:.35,fric:52,hoverFric:30,maxPush:30};
+export const massOf=u=>u.kg??(u.C?.mass||WEIGHT.ref)+(u.carry!=null?45:0)+(u.ball?30:0);
+const fixed=u=>!!u.C&&!u.C.speed; // crystals and targets stand on the ground for good
+// [rate, acceleration] of a unit's legs
+function legs(u,brake){const q=WEIGHT.ref/massOf(u),g=u.C?.hover?WEIGHT.hover:1,b=brake?WEIGHT.brake:1;return[Math.max(3,WEIGHT.rate*Math.sqrt(q)*g)*b,Math.max(10,WEIGHT.acc*q**.95*g)*b]}
+// how much of a push a unit feels
+export const pushK=u=>fixed(u)?0:clamp((WEIGHT.ref/massOf(u))**.6,.15,1.6);
+// pushes e along (dx, dz), `dist` metres for a unit of ref kg. Two pushes at once add up like energy, not like distance.
+function shove(M,e,dx,dz,dist){
+  const l=Math.hypot(dx,dz),k=pushK(e);if(e.dead||!k||l<1e-6)return;
+  const v=Math.sqrt(2*(e.C.hover?WEIGHT.hoverFric:WEIGHT.fric)*dist*k),ox=e.px||0,oz=e.pz||0,sx=ox+dx/l*v,sz=oz+dz/l*v,s=Math.hypot(sx,sz)||1,w=Math.min(s,Math.hypot(v,ox,oz),WEIGHT.maxPush);
+  e.px=sx/s*w;e.pz=sz/s*w;e.kbT=M.time;if(dist>1&&e.ai)e.ai.nav=null;
+}
+const shoveFrom=(M,e,p,dist)=>shove(M,e,e.x-p.x,e.z-p.z,dist);
+// where a unit comes to rest when it stops walking now (a boss strikes the ground there, not where it began to brake)
+function restAt(M,u){const v=Math.hypot(u.vx,u.vz);if(v<.2)return{x:u.x,z:u.z};const [r,a]=legs(u,true),f=a/r,d=v>f?(v*v-f*f)/(2*a)+f/r:v/r;return inArena(M,{x:u.x+u.vx/v*d,z:u.z+u.vz/v*d})}
 const maxShield=u=>u.maxHp*.7;
 // on a map with levels a unit deep on a higher top cannot be reached from below (see LEVEL_EDGE)
 const reach=(map,a,e)=>!map.levels||heightAt(map,e.x,e.z)<=heightAt(map,a.x,a.z)+1||depthAt(map,e.x,e.z)<=LEVEL_EDGE;
@@ -305,7 +325,7 @@ function updProjs(M,dt){
       if(!end&&M.map.levels&&cliffAt(M.map,p.h,p.x,p.z))end=true;
       if(!end)for(const e of M.units){if(e.team===p.team||e.dead||p.hit.has(e))continue;
         const q=posAt(M,e,p.lag);
-        if(Math.hypot(p.x-q.x,p.z-q.z)<e.radius+.25*p.size){p.hit.add(e);damage(M,e,o.dmg,p.src,{color:o.color});o.onHit&&o.onHit(e,p.src);if(!o.pierce){end=true;break}}}
+        if(Math.hypot(p.x-q.x,p.z-q.z)<e.radius+.25*p.size){p.hit.add(e);damage(M,e,o.dmg,p.src,{color:o.color});if(e.kind==='npc'&&o.dmg)shove(M,e,p.vx,p.vz,Math.min(.5,o.dmg*.012));o.onHit&&o.onHit(e,p.src);if(!o.pierce){end=true;break}}}
     }
     if(end){fx(M,{t:'burst',x:r2(p.x),z:r2(p.z),y:1.3,c:o.color,n:8,s:4,u:2,l:.3});o.onEnd&&o.onEnd({x:p.x,z:p.z});M.projs.splice(i,1)}
   }
@@ -329,7 +349,9 @@ function blowCell(M,c,src){
     if(pillarBlocked(M.map,c,e,0))continue;const boss=e.kind==='boss';
     if(!damage(M,e,CELL.dmg*(boss?CELL.boss:1),src,{color})||e.dead)continue;
     if(kind==='fire')burn(e,src,BURN.wave);else if(kind==='ice'||boss)chill(e,CELL.slow);else e.st.stun=Math.max(e.st.stun,CELL.stun);
-    if(boss)continue;const dx=e.x-c.x,dz=e.z-c.z,l=Math.hypot(dx,dz)||1;e.x+=dx/l*CELL.kb;e.z+=dz/l*CELL.kb;e.kbT=M.time;collide(e,M.map)}
+    shoveFrom(M,e,c,CELL.kb)}
+  // the blast also rolls away a loose relic
+  const L=M.ball;if(L?.state==='loose'){const dx=L.x-c.x,dz=L.z-c.z,l=Math.hypot(dx,dz);if(l<CELL.r&&l>.1){L.vx+=dx/l*14;L.vz+=dz/l*14}}
   M.zones.push({id:M.nextId++,x:c.x,z:c.z,r:CELL.fieldR,t:CELL.field,acc:0,dps:CELL_KIND[kind].dps,slow:CELL_KIND[kind].slow,src,team:src.team,color});
   // one cell sets off another
   for(const o of M.cells)if(o!==c&&cellReady(o)&&d2(o,c)<CELL.r+CELL.rad)armCell(M,o,src);
@@ -354,7 +376,7 @@ function updZones(M,dt){
 function updRings(M,dt){
   for(let i=M.rings.length-1;i>=0;i--){const g=M.rings[i];g.r+=g.v*dt;
     for(const e of M.units){if(e.team===g.team||e.dead||g.hit.has(e))continue;const d=d2(e,g);
-      if(Math.abs(d-g.r)<.9+e.radius*.5){g.hit.add(e);if(!blocked(M.map,g,e))damage(M,e,g.dmg,g.src&&!g.src.dead?g.src:null,{color:g.color})}}
+      if(Math.abs(d-g.r)<.9+e.radius*.5){g.hit.add(e);if(!blocked(M.map,g,e)&&damage(M,e,g.dmg,g.src&&!g.src.dead?g.src:null,{color:g.color}))shoveFrom(M,e,g,1.3)}}
     if(g.r>g.max)M.rings.splice(i,1)}
 }
 function updBeams(M,dt){
@@ -384,7 +406,7 @@ function basic(M,u,pt){
     fx(M,{t:'arc',x:r2(u.x),z:r2(u.z),f:r2(u.face),c:col,r:B.range+(u.radius-.7)});let hit=false;
     const lag=u.ctrl==='human'?u.lag:0;
     for(const e of foes(M,u)){const q=posAt(M,e,lag),dx=q.x-u.x,dz=q.z-u.z,d=Math.hypot(dx,dz);
-      if(d<B.range+e.radius+(u.radius-.7)&&(dx*dir.x+dz*dir.z)/(d||1)>.55){damage(M,e,B.dmg*mul,u,{color:col});razor(e);basicHit(M,u,e);hit=true}}
+      if(d<B.range+e.radius+(u.radius-.7)&&(dx*dir.x+dz*dir.z)/(d||1)>.55){const hp=damage(M,e,B.dmg*mul,u,{color:col}),push=B.push||(e.kind==='npc'?.35:0);if(hp&&push)shove(M,e,dx,dz,push);razor(e);basicHit(M,u,e);hit=true}}
     if(hit&&u.clsKey==='guardian')addShield(u,4,u);
     if(u.kind==='hero')for(const c of M.cells){const dx=c.x-u.x,dz=c.z-u.z,d=Math.hypot(dx,dz);if(d<B.range+CELL.rad&&(dx*dir.x+dz*dir.z)/(d||1)>.55&&sameLevel(M,u,c))hitCell(M,c,B.dmg*mul,u)}
   }else if(u.key==='voice'){
@@ -420,12 +442,12 @@ const SK={
     (M,u)=>{addShield(u,70+m(u,'anchorSh'),u);fx(M,{t:'ring',x:r2(u.x),z:r2(u.z),c:0x5dffa8,a:.5,b:5.5,d:.6});fx(M,{t:'dome',x:r2(u.x),z:r2(u.z),c:0x5dffa8,r:1.6,d:.5});for(const e of near(foes(M,u),u,5.5))e.st.slow=Math.max(e.st.slow,2)},
     (M,u,pt)=>{const dir=aimDir(u,pt),dist=clamp(d2(u,pt),3,8+m(u,'chargeLen')),stun=.9+m(u,'stunT');
       u.dash={dx:dir.x,dz:dir.z,spd:26,t:dist/26,end:()=>{fx(M,{t:'ring',x:r2(u.x),z:r2(u.z),c:0x5dffa8,a:.5,b:3.2,d:.4});fx(M,{t:'burst',x:r2(u.x),z:r2(u.z),y:0,c:0x5dffa8,n:24,s:8,u:3,l:.5});
-        for(const e of near(foes(M,u),u,2.8)){damage(M,e,atk(M,u)*.9,u,{color:0x5dffa8});if(e.kind!=='boss'){e.st.stun=Math.max(e.st.stun,stun);const kx=e.x-u.x,kz=e.z-u.z,l=Math.hypot(kx,kz)||1;e.x+=kx/l*2.5;e.z+=kz/l*2.5;e.kbT=M.time;collide(e,M.map)}}}}},
+        for(const e of near(foes(M,u),u,2.8)){damage(M,e,atk(M,u)*.9,u,{color:0x5dffa8});if(e.kind!=='boss')e.st.stun=Math.max(e.st.stun,stun);shoveFrom(M,e,u,2.5)}}}},
     (M,u)=>{const sh=55+m(u,'domeSh'),hot=m(u,'domeHeal');fx(M,{t:'dome',x:r2(u.x),z:r2(u.z),c:0x5dffa8,r:7,d:.9});
       for(const a of near(friends(M,u),u,7)){addShield(a,a===u?sh*.5:sh,u);if(hot)a.st.hot={hps:20,t:3,acc:0,src:u};fx(M,{t:'burst',x:r2(a.x),z:r2(a.z),y:1.2,c:0x5dffa8,n:10,s:2,u:3,l:.6})}},
     (M,u)=>{const um=u.prof.ultMod,R=8+m(u,'slamR')+(um?1:0),q=m(u,'quake');addShield(u,120,u);fx(M,{t:'slam',x:r2(u.x),z:r2(u.z),r:R});
       for(const e of near(foes(M,u),u,R)){
-        if(um&&e.kind!=='boss'){const kx=u.x-e.x,kz=u.z-e.z,l=Math.hypot(kx,kz)||1,s=Math.min(2,Math.max(0,l-u.radius-e.radius));e.x+=kx/l*s;e.z+=kz/l*s;e.kbT=M.time;collide(e,M.map)}damage(M,e,atk(M,u)*2,u,{color:0x5dffa8,ult:true});if(e.kind!=='boss')e.st.stun=Math.max(e.st.stun,1.4+(q?.5:0));if(q)e.st.slow=Math.max(e.st.slow,3)}
+        if(um&&e.kind!=='boss')shove(M,e,u.x-e.x,u.z-e.z,Math.min(2,Math.max(0,d2(u,e)-u.radius-e.radius)));damage(M,e,atk(M,u)*2,u,{color:0x5dffa8,ult:true});if(e.kind!=='boss')e.st.stun=Math.max(e.st.stun,1.4+(q?.5:0));if(q)e.st.slow=Math.max(e.st.slow,3)}
       fx(M,{t:'ban',ti:'Titánův val',col:'var(--green)',d:1.2,i:u.id})}
   ],
   technician:[
@@ -564,7 +586,7 @@ SK.cryo=[
 // pulls e towards u until it stands `gap` from it; walls stop the pull (it is a short dash), bosses do not move
 function pullTo(M,e,u,gap,maxD=99){
   if(e.dead||e.kind==='boss')return;const dx=e.x-u.x,dz=e.z-u.z,l=Math.hypot(dx,dz)||1,want=u.radius+e.radius+gap,go=Math.min(maxD,l-want);if(go<=.1)return;
-  e.dash={dx:-dx/l,dz:-dz/l,spd:34,t:go/34,after:.05};e.kbT=M.time;if(e.ai)e.ai.nav=null;
+  const v=34*clamp((WEIGHT.ref/massOf(e))**.35,.72,1.12);e.dash={dx:-dx/l,dz:-dz/l,spd:v,t:go/v,after:.05};e.kbT=M.time;if(e.ai)e.ai.nav=null;
 }
 const hookMark=(M,e,u)=>{e.hookBy=u.id;e.hookT=M.time+3};
 const chainFx=(M,a,b,w=.07)=>fx(M,{t:'beam',a:[r2(a.x),1.3,r2(a.z)],b:[r2(b.x),1.2,r2(b.z)],c:0xd4ff4f,w,d:.3});
@@ -624,7 +646,7 @@ const SKP={
     got=Math.min(60,got);u.energy=Math.min(100,u.energy+got);if(md&&got)heal(M,u,got,u)},
   pulse(M,u,pt,B,md,pb){const sh=(40+(md?30:0))*B;fx(M,{t:'dome',x:r2(u.x),z:r2(u.z),c:0x6acbff,r:6,d:.7});fx(M,{t:'ring',x:r2(u.x),z:r2(u.z),c:0x6acbff,a:.5,b:5,d:.4});
     for(const a of near(friends(M,u).filter(x=>x.kind==='hero'),u,6))addShield(a,sh,u);
-    for(const e of near(foes(M,u),u,5))if(e.kind!=='boss'){const kx=e.x-u.x,kz=e.z-u.z,l=Math.hypot(kx,kz)||1,k=pb?6:3;e.x+=kx/l*k;e.z+=kz/l*k;e.kbT=M.time;collide(e,M.map);if(pb)e.st.stun=Math.max(e.st.stun,.6)}},
+    for(const e of near(foes(M,u),u,5)){shoveFrom(M,e,u,pb?6:3);if(pb&&e.kind!=='boss')e.st.stun=Math.max(e.st.stun,.6)}},
   bulwark(M,u,pt,B,md,pb){const T=pb?5:3;u.st.bulwark=T;addShield(u,60*B,u);fx(M,{t:'dome',x:r2(u.x),z:r2(u.z),c:0x5dffa8,r:1.8,d:T})},
   patch(M,u,pt,B,md,pb){const hp=x=>x.maxHp*.25*B*(md?1.5:1)/2;
     const ally=near(friends(M,u).filter(x=>x.kind==='hero'&&x!==u),u,10).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0];
@@ -752,7 +774,7 @@ function secondary(M,u,pt){
     case 'striker':shoot(M,u,dir,{dmg:atk(M,u)*1.1,speed:55,range:26,color:0xffe9a8,size:1.5,pierce:true});break;
     case 'guardian':fx(M,{t:'arc',x:r2(u.x),z:r2(u.z),f:r2(u.face),c:0x5dffa8,r:3.5});addShield(u,20,u);
       cone(3.5,.45,(e,nx,nz)=>{damage(M,e,atk(M,u)*1.1,u,{color:0x5dffa8});e.st.slow=Math.max(e.st.slow,1);
-        if(e.kind!=='boss'){e.x+=nx*3.5;e.z+=nz*3.5;e.kbT=M.time;collide(e,M.map)}});break;
+        shove(M,e,nx,nz,3.5)});break;
     case 'technician':shoot(M,u,dir,{dmg:tech(M,u)*1.1*mul,speed:42,range:18,color:0x9fe8ff,size:1.3,onHit:(e,s)=>{
       heal(M,s,tech(M,s)*1.1*.5,s);if(e.kind==='hero'&&!e.dead){const take=Math.min(20,e.energy);e.energy-=take;s.energy=Math.min(100,s.energy+take);if(take)fx(M,{t:'txt',x:r2(s.x),z:r2(s.z),s:'+'+Math.round(take)+' energie',c:'info'})}}});break;
     case 'pyro':fx(M,{t:'arc',x:r2(u.x),z:r2(u.z),f:r2(u.face),c:0xff6a1a,r:5});
@@ -824,17 +846,26 @@ function levelCollide(u,map){
   u.lx=u.x;u.lz=u.z;u.lh=h;
 }
 export function walk(u,mx,mz,dt,frozen,map){
-  const sp=u.st.stun>0||frozen?0:speedOf(u),k=1-Math.exp(-dt*12);
-  u.vx+=(mx*sp-u.vx)*k;u.vz+=(mz*sp-u.vz)*k;
-  u.x+=u.vx*dt;u.z+=u.vz*dt;collide(u,map);
+  const sp=u.st.stun>0||frozen?0:speedOf(u),px=u.px||0,pz=u.pz||0,push=Math.hypot(px,pz),[rate,acc]=legs(u,!sp||!mx&&!mz);
+  // the legs change the speed with a limited force; while a push slides the unit, they hardly hold
+  let k=(1-Math.exp(-dt*rate))*(push>2?.4:1),ax=(mx*sp-u.vx)*k,az=(mz*sp-u.vz)*k;const a=Math.hypot(ax,az);if(a>acc*dt){k=acc*dt/a;ax*=k;az*=k}
+  u.vx+=ax;u.vz+=az;let x=u.x+u.vx*dt,z=u.z+u.vz*dt;
+  if(push>0){const left=Math.max(0,push-(u.C?.hover?WEIGHT.hoverFric:WEIGHT.fric)*dt),s=(push+left)/2*dt/push;x+=px*s;z+=pz*s;u.px=px*left/push;u.pz=pz*left/push}
+  u.x=x;u.z=z;collide(u,map);
+  // a wall takes away the speed that goes into it, a pushed unit bounces off it a little
+  const nx=u.x-x,nz=u.z-z,l=Math.hypot(nx,nz);if(l<1e-4)return;
+  const vn=(u.vx*nx+u.vz*nz)/l;if(vn<0){u.vx-=vn*nx/l;u.vz-=vn*nz/l}
+  if(push>0){const pn=(u.px*nx+u.pz*nz)/l;if(pn<0){u.px-=1.3*pn*nx/l;u.pz-=1.3*pn*nz/l;u.thud=Math.max(u.thud||0,-pn)}}
 }
 function moveUnit(M,u,mx,mz,dt){
   // the last step covers only the time left, so a dash goes exactly its length
-  if(u.dash){const D=u.dash,st=Math.min(dt,Math.max(0,D.t));u.x+=D.dx*D.spd*st;u.z+=D.dz*D.spd*st;D.t-=dt;collide(u,M.map);u.vx=D.dx*D.spd;u.vz=D.dz*D.spd;
+  if(u.dash){u.px=u.pz=0;const D=u.dash,st=Math.min(dt,Math.max(0,D.t));u.x+=D.dx*D.spd*st;u.z+=D.dz*D.spd*st;D.t-=dt;collide(u,M.map);u.vx=D.dx*D.spd;u.vz=D.dz*D.spd;
     if(D.hits)for(const e of foes(M,u))if(!D.hits.set.has(e)&&d2(e,u)<D.hits.r+e.radius){D.hits.set.add(e);damage(M,e,D.hits.dmg,u,{color:u.C.color});
-      const kx=e.x-u.x,kz=e.z-u.z,l=Math.hypot(kx,kz)||1;e.x+=kx/l*D.hits.kb;e.z+=kz/l*D.hits.kb;e.kbT=M.time;collide(e,M.map)}
-    if(D.t<=0){u.dash=null;const k=D.after??.2;u.vx*=k;u.vz*=k;D.end&&D.end()}return}
+      if(D.hits.kb)shoveFrom(M,e,u,D.hits.kb)}
+    if(D.t<=0){u.dash=null;const k=(D.after??.2)*clamp(Math.sqrt(massOf(u)/WEIGHT.ref),.8,1.8);u.vx*=k;u.vz*=k;D.end&&D.end()}return}
   walk(u,mx,mz,dt,M.state==='countdown',M.map);
+  if(Math.hypot(u.px||0,u.pz||0)>2)u.kbT=M.time;
+  if(u.thud){if(u.thud>6)fx(M,{t:'thud',x:r2(u.x),z:r2(u.z),g:u.id,p:Math.round(u.thud)});u.thud=0}
 }
 // ---------- teleport gates ----------
 // Maps with portals have pairs of gates: a hero, drone or crusher stepping into one comes out of the other, a few metres
@@ -901,7 +932,12 @@ function separate(M){
   const U=M.units;
   for(let i=0;i<U.length;i++)for(let j=i+1;j<U.length;j++){const a=U[i],b=U[j];if(a.dead||b.dead)continue;
     const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz),mn=a.radius+b.radius;if(d<mn&&d>0){
-      const wa=a.kind==='boss'?.1:b.kind==='boss'?.9:.5,k=(mn-d)/d;a.x-=dx*k*wa;a.z-=dz*k*wa;b.x+=dx*k*(1-wa);b.z+=dz*k*(1-wa)}}
+      // the lighter one gives way, and both trade speed: a runner who bumps into a heavy one stops, a unit thrown at another passes the push on
+      const ma=fixed(a)?1e6:massOf(a),mb=fixed(b)?1e6:massOf(b),wa=mb/(ma+mb),wb=1-wa,nx=dx/d,nz=dz/d,k=mn-d;a.x-=nx*k*wa;a.z-=nz*k*wa;b.x+=nx*k*wb;b.z+=nz*k*wb;
+      const pc=((a.px||0)-(b.px||0))*nx+((a.pz||0)-(b.pz||0))*nz;
+      if(pc>3){const J=1.2*pc;a.px=(a.px||0)-J*wa*nx;a.pz=(a.pz||0)-J*wa*nz;b.px=(b.px||0)+J*wb*nx;b.pz=(b.pz||0)+J*wb*nz;if(pc>9)fx(M,{t:'thud',x:r2(a.x+nx*a.radius),z:r2(a.z+nz*a.radius),g:a.id,p:Math.round(pc*.7)})}
+      if(a.dash||b.dash)continue;const vc=(a.vx-b.vx)*nx+(a.vz-b.vz)*nz;
+      if(vc>1){const J=.7*vc;a.vx-=J*wa*nx;a.vz-=J*wa*nz;b.vx+=J*wb*nx;b.vz+=J*wb*nz}}}
 }
 // shared steering: push away from pillars and hazards ahead
 // ---------- navigation ----------
@@ -1228,11 +1264,11 @@ const BOSS_AI={
     if(A.fortT>0){A.fortT-=TICK;
       if(u.shield<=0){A.fortT=0;u.st.stun=3;u.vuln=M.time+6;fx(M,{t:'ban',ti:'Štít prolomen',sub:'Pancéřník je 6 s zranitelnější',col:'var(--gold)',d:2})}
       else if(A.fortT<=0){u.shield=0;fx(M,{t:'rupture',x:r2(u.x),z:r2(u.z)});
-        for(const e of heroesOf(M,0))if(!blocked(M.map,u,e))damage(M,e,260*u.dmgScale,u,{color:0xff9c5b})}
+        for(const e of heroesOf(M,0))if(!blocked(M.map,u,e)){damage(M,e,260*u.dmgScale,u,{color:0xff9c5b});shoveFrom(M,e,u,3.5)}}
       return}
-    if(cd.a<=0){cd.a=8;const at={x:u.x,z:u.z};A.lock=1.4;
+    if(cd.a<=0){cd.a=8;const at=restAt(M,u);A.lock=1.4;
       tele(M,{sh:'c',x:r2(at.x),z:r2(at.z),r:6.5},1.4,()=>{if(u.dead)return;fx(M,{t:'slam',x:r2(at.x),z:r2(at.z),r:6.5});
-        for(const e of near(foes(M,u),at,6.5)){damage(M,e,140*u.dmgScale,u,{color:0xff9c5b});e.st.stun=Math.max(e.st.stun,1)}})}
+        for(const e of near(foes(M,u),at,6.5)){damage(M,e,140*u.dmgScale,u,{color:0xff9c5b});e.st.stun=Math.max(e.st.stun,1);shoveFrom(M,e,at,2.4)}})}
     if(cd.b<=0){cd.b=11;for(const h of heroesOf(M,0)){const at={x:h.x,z:h.z};
       tele(M,{sh:'c',x:r2(at.x),z:r2(at.z),r:3},1.3,()=>{fx(M,{t:'emp',x:r2(at.x),z:r2(at.z),r:3});for(const e of near(heroesOf(M,0),at,3))damage(M,e,90*u.dmgScale,u,{color:0xff9c5b})})}}
   },
@@ -1254,9 +1290,9 @@ const BOSS_AI={
   }
 };
 // shared boss moves, reused by Omega
-function bossSlam(M,u,R,dmg){const at={x:u.x,z:u.z};u.ai.lock=1.4;
+function bossSlam(M,u,R,dmg){const at=restAt(M,u);u.ai.lock=1.4;
   tele(M,{sh:'c',x:r2(at.x),z:r2(at.z),r:R},1.4,()=>{if(u.dead)return;fx(M,{t:'slam',x:r2(at.x),z:r2(at.z),r:R});
-    for(const e of near(foes(M,u),at,R)){damage(M,e,dmg*u.dmgScale,u,{color:u.C.color});e.st.stun=Math.max(e.st.stun,1)}})}
+    for(const e of near(foes(M,u),at,R)){damage(M,e,dmg*u.dmgScale,u,{color:u.C.color});e.st.stun=Math.max(e.st.stun,1);shoveFrom(M,e,at,2.2)}})}
 function bossVolley(M,u,n,dmg,col){for(let k=0;k<n;k++){const a=k/n*Math.PI*2+rnd(0,.3);shoot(M,u,{x:Math.sin(a),z:Math.cos(a)},{dmg:dmg*u.dmgScale,speed:18,range:32,color:col,size:1.8})}}
 function bossBeams(M,u,n,warn){const a0=rnd(0,Math.PI*2),w=(Math.random()<.5?-1:1)*1.05;u.ai.lock=5.8;
   for(let k=0;k<n;k++)M.beams.push({id:M.nextId++,src:u,x:u.x,z:u.z,a:a0+k*Math.PI*2/n,w,len:M.map.r*2,t:5,warm:.9,acc:0,dps:110});
@@ -1297,7 +1333,7 @@ Object.assign(BOSS_AI,{
       if(M.time<h.bomb.at){M.danger.push({x:h.x,z:h.z,r:6,until:M.time+.05,own:h});continue}
       const at={x:h.x,z:h.z};h.bomb=null;fx(M,{t:'blast',x:r2(at.x),z:r2(at.z),r:6,c:col});
       damage(M,h,90*u.dmgScale,u,{color:col});
-      for(const e of near(heroesOf(M,0).filter(x=>x!==h),at,6))damage(M,e,170*u.dmgScale,u,{color:col})}
+      for(const e of near(heroesOf(M,0).filter(x=>x!==h),at,6)){damage(M,e,170*u.dmgScale,u,{color:col});shoveFrom(M,e,at,2.5)}}
     if(cd.a<=0){cd.a=14;const hs=heroesOf(M,0).filter(h=>!h.bomb).sort(()=>Math.random()-.5).slice(0,u.hp<u.maxHp*.5?2:1);
       for(const h of hs){h.bomb={at:M.time+6};fx(M,{t:'txt',x:r2(h.x),z:r2(h.z),s:'Břemeno',c:'info'})}
       if(hs.length)fx(M,{t:'ban',ti:'Břemeno',sub:'Kdo ho nese, ať uteče od týmu · výbuch za 6 s',col:'var(--red)',d:2.4})}
@@ -1465,9 +1501,10 @@ function updPoints(M,dt){
 // spawn advantage near their end. Team 0 pushes towards +L, team 1 towards −L. The cart moves while a team has more heroes
 // within `r` (faster by the difference, slower while enemies are there too), stops while both have as many, and after
 // `idle` seconds alone drifts back towards the middle. The score is how far it got on each side (100 = the end, a win);
-// at the time limit the side it stands on wins. It slows down the further it gets (`slow` at the very end). Every 25 %
+// at the time limit the side it stands on wins. It slows down the further it gets (`slow` at the very end). It weighs two
+// tonnes, so it gathers speed and coasts to a stop at `acc` m/s². Every 25 %
 // is a checkpoint: announced, a capture for the pushers, and the cart stands still for `hold` s so the defenders can regroup.
-export const CONVOY={shield:.5,r:8,spd:.45,extra:.2,contest:.6,slow:.35,hold:6,back:.25,idle:6,margin:12};
+export const CONVOY={shield:.5,r:8,spd:.45,acc:.5,extra:.2,contest:.6,slow:.35,hold:6,back:.25,idle:6,margin:12};
 // The track bends smoothly around pillars standing on it: a pillar in the +z half pushes it to +x, one in the −z half
 // to −x, so the track is the same for both teams (the maps are symmetric through the middle).
 export function newCart(map){const b=map.bases,x0=(b[0].x+b[1].x)/2,z0=(b[0].z+b[1].z)/2,L=map.r-CONVOY.margin;
@@ -1483,11 +1520,12 @@ function updCart(M,dt){
   // the cart's field halves shields gained next to it, so a tank cannot hold it alone forever
   const c=[0,0];for(const u of M.units){u.atCart=u.kind==='hero'&&!u.dead&&d2(u,C)<CONVOY.r;if(u.atCart)c[u.team]++}
   C.push=c[0]>c[1]?0:c[1]>c[0]?1:c[0]?2:-1;
-  if(C.hold>0){C.hold-=dt;C.idle=0}
+  let v=0;if(C.hold>0){C.hold-=dt;C.idle=0}
   else if(C.push===0||C.push===1){const t=C.push,sg=t?-1:1,k=c[t]-c[1-t],prog=Math.max(0,C.s*sg/C.L);C.idle=0;
-    C.s=clamp(C.s+sg*CONVOY.spd*(1+CONVOY.extra*(k-1))*(c[1-t]?CONVOY.contest:1)*(1-CONVOY.slow*prog)*dt,-C.L,C.L)}
-  else if(C.push<0){C.idle+=dt;if(C.idle>CONVOY.idle&&Math.abs(C.s)>.01)C.s-=Math.sign(C.s)*Math.min(Math.abs(C.s),CONVOY.back*dt)}
+    v=sg*CONVOY.spd*(1+CONVOY.extra*(k-1))*(c[1-t]?CONVOY.contest:1)*(1-CONVOY.slow*prog)}
+  else if(C.push<0){C.idle+=dt;if(C.idle>CONVOY.idle&&Math.abs(C.s)>.01)v=-Math.sign(C.s)*Math.min(Math.abs(C.s)*2,CONVOY.back)}
   else C.idle=0;
+  C.v=(C.v||0)+clamp(v-(C.v||0),-CONVOY.acc*dt,CONVOY.acc*dt);C.s=clamp(C.s+C.v*dt,-C.L,C.L);
   cartAt(C,C.s,C);
   const p=C.s/C.L;M.score[0]=Math.round(Math.max(0,p)*100);M.score[1]=Math.round(Math.max(0,-p)*100);
   for(const t of [0,1]){const k=Math.floor(M.score[t]/25);if(k>C.cp[t]&&k<4){C.cp[t]=k;C.hold=CONVOY.hold;
@@ -1559,7 +1597,7 @@ function updSweepers(M,dt){
       // a turning arm throws along its turn, a sliding gate along its motion
       u.swT=M.time+SWEEP.grace;const sg=S.mv?(Math.sign(-P.vx*cz+P.vz*cx)||Math.sign(off)||1):(Math.sign(along)*Math.sign(S.spd)||1),tx=-cz*sg,tz=cx*sg;
       damage(M,u,S.dps,null,{color:0x7dffb0});if(u.dead)continue;
-      u.x+=tx*SWEEP.kb;u.z+=tz*SWEEP.kb;u.kbT=M.time;collide(u,M.map);if(u.kind==='hero')u.st.stun=Math.max(u.st.stun,SWEEP.stun);
+      shove(M,u,tx,tz,SWEEP.kb);if(u.kind==='hero')u.st.stun=Math.max(u.st.stun,SWEEP.stun);
       fx(M,{t:'burst',x:r2(u.x),z:r2(u.z),y:1,c:0x7dffb0,n:16,s:5,u:2,l:.4})}}
 }
 // flame vents (map.vents): 0 off, 1 glowing (VENT.warn s before the fire), 2 burning; the fire deals dps in 0.5 s ticks
@@ -1709,7 +1747,7 @@ export function snapshotFor(M,uid,events){
     el:M.elim?[M.elim.n,M.elim.state==='pause'?Math.ceil(M.elim.t):0,r2(M.elim.r),heroesOf(M,0).length,heroesOf(M,1).length,Math.max(0,Math.ceil(M.elim.t0+ELIM.shrinkAt-M.time))]:null,
     wv:M.D.waves?[M.wave,M.waveState==='break'?Math.ceil(M.waveT):0,M.units.filter(u=>u.team===1).length]:null,
     bs:boss?[boss.id,Math.ceil(boss.hp),boss.maxHp,Math.round(boss.shield),boss.invuln?1:0,boss.ai.fortT>0?Math.ceil(boss.ai.fortT):0]:null,
-    u:M.units.map(u=>u.dead?{i:u.id,d:Math.ceil(u.respawn)}:vis(u)?{i:u.id,x:r2(u.x),z:r2(u.z),vx:r2(u.vx),vz:r2(u.vz),f:r2(u.face),h:Math.ceil(u.hp),s:Math.round(u.shield),fl:flags(u)}:{i:u.id,hid:1}),
+    u:M.units.map(u=>u.dead?{i:u.id,d:Math.ceil(u.respawn)}:vis(u)?{i:u.id,x:r2(u.x),z:r2(u.z),vx:r2(u.vx),vz:r2(u.vz),f:r2(u.face),h:Math.ceil(u.hp),s:Math.round(u.shield),fl:flags(u),...(Math.hypot(u.px||0,u.pz||0)>.5?{kx:r2(u.px),kz:r2(u.pz)}:null)}:{i:u.id,hid:1}),
     p:M.projs.map(p=>[p.id,r2(p.x),r2(p.z),r2(p.vx),r2(p.vz),p.color,p.size,r2(p.h||0)]),
     zn:M.zones.map(z=>[z.id,r2(z.x),r2(z.z),z.r,r2(z.t),z.team,z.color]),
     bm:M.beams.map(b=>[b.id,r2(b.x),r2(b.z),r2(b.a),b.len,b.warm>0?1:0]),
@@ -1717,6 +1755,6 @@ export function snapshotFor(M,uid,events){
     cl:M.cells.length?M.cells.map(c=>c.own>=0?-1-c.own:c.t>0?Math.ceil(c.t):100+Math.ceil(c.hp/CELL.hp*10)):null,
     lt:M.loot.filter(L=>L.owner===uid).map(L=>[L.id,r2(L.x),r2(L.z),L.item.r]),
     me:me?{i:me.id,e:Math.floor(me.energy),u:Math.floor(me.ult),c:me.cds.map(c=>Math.round(c*10)/10),am:me.ambush>0?1:0,rt:Math.ceil(me.st.relic),q:me.lastSeq,
-      x:me.x,z:me.z,vx:me.vx,vz:me.vz,ss:[me.st.slow,me.st.stun,me.st.cloak],spd:r2(speedOf(me)),bag:me.bag.length,sk:me.prof.skills,dr:me.drive?.n||0,tc:[me.tactic,Math.round(me.tcd*10)/10],ev:Math.round((me.ecd||0)*10)/10,sc:Math.round((me.scd||0)*10)/10,nn:me.st.nanite?me.st.nanite.hits:0}:null,
+      x:me.x,z:me.z,vx:me.vx,vz:me.vz,px:me.px||0,pz:me.pz||0,kg:massOf(me),ss:[me.st.slow,me.st.stun,me.st.cloak],spd:r2(speedOf(me)),bag:me.bag.length,sk:me.prof.skills,dr:me.drive?.n||0,tc:[me.tactic,Math.round(me.tcd*10)/10],ev:Math.round((me.ecd||0)*10)/10,sc:Math.round((me.scd||0)*10)/10,nn:me.st.nanite?me.st.nanite.hits:0}:null,
     ev:events.filter(e=>!(e.g&&me&&e.t!=='death'&&e.t!=='spawn'&&e.t!=='loot'&&!vis(M.units.find(u=>u.id===e.g)||me))&&!(e.t==='loot'&&e.g!==uid)&&!(e.only&&e.only!==uid))};
 }
