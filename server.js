@@ -64,6 +64,8 @@ async function api(req,res,p,url){
   if(p==='/api/top')return json(res,200,meta.top());
   if(p==='/api/player')return json(res,200,meta.publicProfile(url.searchParams.get('id')||url.searchParams.get('nick')||''));
   if(p==='/api/rooms')return json(res,200,{rooms:publicRooms(),online:wss.clients.size});
+  // the copy of the game on itch.io asks from another web whether the server is up (public/site.js); nothing here is private
+  if(p==='/api/status')res.setHeader('Access-Control-Allow-Origin','*');
   if(p==='/api/status')return json(res,200,{ok:true,storage:db.kind,rooms:rooms.size,players:wss.clients.size,
     matches:[...rooms.values()].filter(r=>r.state==='match').length,load:{tickMs:LOAD.tickMs,lateMs:LOAD.lateMs,snapHz:30/SNAP_EVERY}});
   const prof=meta.auth(token);if(!prof)throw new HttpError(401,'Přihlášení vypršelo. Přihlas se znovu.');

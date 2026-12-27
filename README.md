@@ -433,6 +433,18 @@ Návod krok za krokem pro Render a databázi Neon (obojí zdarma, bez instalace 
 - Soubory, které potřebuje prohlížeč, jsou přibalené přímo ve složce `public/vendor`: three.js (`build/three.module.js` a použité doplňky s tím, co importují) a písma jen pro latinku a češtinu (12 souborů woff2 a `fonts.css`). Server je posílá odtud a z `node_modules` jen tehdy, když tam chybí. Hra se tak načte, i když se na serveru nenainstalovaly balíčky nebo se nenahrál nový `server.js`. Kopii vytváří skript (`vendor.mjs` ve scratchpadu): po změně verze three.js se musí spustit znovu.
 - **Pojistka proti černé obrazovce:** když se kód hry do 15 s nespustí, `index.html` místo černé obrazovky ukáže hlášku „Hru se nepodařilo načíst“ s tlačítkem Obnovit. Hláška vypíše chybu z prohlížeče a sama zkontroluje, které soubory hry server nemá („Na serveru chybí: share.js“). Když se hra na pomalém připojení nakonec spustí, hláška zmizí.
 
+## Vydání na itch.io
+
+Na itch.io se nahrává ZIP z příkazu `node nastroje/itch.mjs https://adresa-hry` (nástroj je mimo tento repozitář, ve složce `nastroje` vedle něj).
+
+- **Server běží:** balíček otevře přes celý rámeček živou hru s `?src=itchio`. Hráč má vždy nejnovější verzi a ZIP se po úpravě hry nemusí nahrávat znovu.
+- **Server spí** (Render zdarma usíná po 15 minutách): spustí se kopie hry z balíčku. Výcvik a zápasy s boty jdou hrát hned, bez serveru. Kopie se mezitím serveru ptá, a jakmile odpoví, přepne se na živou hru. Rozehraný zápas nepřeruší, počká na návrat do menu.
+- Balíček pozná server podle `/api/status`. Ta jako jediná adresa posílá `Access-Control-Allow-Origin: *` a neobsahuje nic soukromého.
+- `public/site.js` říká zbytku hry, jestli běží na vlastní adrese, nebo z balíčku. Cesty k obrázkům, modelům a písmům jsou proto relativní.
+- Hra v rámečku nenabízí instalaci a při zápase neposouvá stránku kolem sebe (šipky, mezerník, kolečko).
+- Test `nastroje/itchtest.mjs` napodobí itch.io: cizí stránka, v ní rámeček s balíčkem, server nejdřív vypnutý a pak zapnutý.
+- **ZIP je potřeba udělat znovu**, jen když se změní adresa hry, případně po velké změně kvůli kopii pro spící server.
+
 ## Propagace
 
 **Náhled odkazu:** `index.html` má značky Open Graph a Twitter Card. Discord, Facebook, Messenger, X a další z nich při sdílení vykreslí obrázek `public/og.png` (1200 × 630, neonová aréna s relikvií a výzvou „Hraj zdarma v prohlížeči“) s názvem a popisem. Tyhle služby chtějí plnou adresu obrázku. Server proto v `index.html` nahradí `%ORIGIN%` adresou webu: vezme proměnnou prostředí `PUBLIC_URL` (třeba `https://relikvie.onrender.com`, jen když se má použít jiná adresa), jinak adresu, na kterou přišel požadavek (na Renderu s https). Obrázek se dá kdykoli vyměnit za jiný se stejným názvem a rozměry (anglická varianta je `public/og-en.png`, viz Anglická verze níže). Po změně si Discord a Facebook drží starý náhled ještě nějakou dobu v mezipaměti.
@@ -557,6 +569,7 @@ Hrdinové, nepřátelé, bossové a díly arén jsou od prosince 2026 modely ve 
 - `public/settings.js` — nastavení hráče (klávesy, grafika, rozhraní) a jeho obrazovka
 - `public/audio.js` — přehrávání zvuků, mixáž, hudba a nastavení hlasitosti
 - `public/sounds.js` — návrh a výpočet všech zvuků a hudebních nástrojů
+- `public/site.js` — adresa serveru a přepnutí na živou hru, když hra běží z balíčku pro itch.io
 - `public/i18n.js`, `public/lang-en.js` — volba jazyka a překlad stránky do angličtiny (slovník český text → anglický)
 
 ## Síťový model a bezpečnost
