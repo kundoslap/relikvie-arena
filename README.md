@@ -27,6 +27,9 @@ Proměnné prostředí:
 **Režimy**
 - **Aréna** — 3 proti 3, body za zničení a relikvii ve středu, vyhrává 20.
 - **Ovládnutí** — 3 proti 3 o body A, B, C. Držený bod přidává skóre, vyhrává 100.
+  - Boti (`pointGoal` v `sim.js`): jdou na nejbližší bod, který jim nepatří, nebo na vlastní bod se soupeřem. Spoluhráč blíž u bodu ho dělá méně lákavým, takže se rozdělí. Na sporném bodu zůstávají, jen střelci ustoupí soupeři do 5,5 m.
+  - Štíty (`POINT_SHIELD`): na bodu platí vlastní štíty z poloviny, štíty od spoluhráčů celé. U vozu v Konvoji platí totéž (`CONVOY.shield`).
+  - Vyvážení (prosinec 2026): dřív boti jen obíhali prázdné body a na jednom bodu s nimi soupeř stál 0 až 2 s za zápas, proto vyhrával Technik 64 % a Hákař 34 až 38 %. Teď se na bodech bojuje 3 až 8 s a v 300 zápasech vychází Lovec 48 %, Strážce 52 %, Technik 48 %, Žhář 62 %, Kryonik 49 % a Hákař 40 % (chyba měření asi ±3 %, předchozí běhy daly Hákaři 45 až 47 % a Žháři 57 %). Kontrola: `node nastroje/ovladnuti.mjs 60`.
 - **Konvoj relikvie** (listopad 2026) — 3 proti 3 o vznášející se vůz s relikvií, který začíná ve středu. Trať vede napříč arénou, kolmo na spojnici základen, od středu do vzdálenosti poloměr arény − 12 m na sever a na jih (`newCart` a `cartAt` v `sim.js`). Oba konce jsou tak od obou spawnů stejně daleko (32–37 m), a obránci nemají výhodu spawnu. Modří tlačí vůz ke svému cíli na jednom konci, rudí na druhém, oba konce jsou označené barvou týmu, který tam boduje. Sloupy stojící na trati trať plynule objede obloukem (odstup aspoň 1,3 m). Oblouk v jedné polovině vede na jednu stranu, ve druhé na druhou, takže je trať pro oba týmy stejná, protože mapy jsou souměrné přes střed. Vůz jede k cíli týmu, který má u něj (do 6 m) víc hrdinů: 0,45 m/s, s každým dalším hrdinem v převaze o 20 % rychleji, a když jsou u vozu i soupeři, jen na 60 %. Čím dál vůz je, tím jede pomaleji (u konce o 35 %). Při stejném počtu stojí. Když u něj 6 s nikdo není, pomalu se vrací ke středu. Skóre ukazuje, kam vůz dojel (0–100 za každou stranu). Na 25, 50 a 75 % je kontrolní bod: oznámení, bod do statistiky Zabrání pro tlačící a vůz tam 6 s stojí, aby se obránci stihli vrátit. Kdo vůz dotlačí na konec, vyhrává, jinak po vypršení času vyhrává strana, na které vůz stojí. Vlastní cíl skóre se na Konvoj nevztahuje. Mapy: Neonové jádro, Rezavá kovárna, Ledový archiv, Hvězdná observatoř, Bouřková elektrárna. Nahoře je pruh od modrého konce k rudému s polohou vozu a stavem (kdo tlačí, kontrolní bod), na minimapě čára a vůz v barvě týmu, který ho tlačí. Boti se drží u vozu (kousek za ním na své straně) a odbíhají jen za soupeřem do 6 m. Denní cíl Vyhraj zápas v Konvoji relikvie.
   - Ladění: první verze jela, jen když u vozu stál jediný tým, a boti ho nedotlačili nikdy, protože se o něj pořád přetahovali. Pak jezdil při převaze, ale proti hráči, jehož spoluhráči padli, ho rudí boti dotlačili za 45 s. Proto je pomalejší, zpomaluje ke konci a má kontrolní body. Ve 40 zápasech těžkých botů ho teď na konec nedotlačil nikdo a vítěze rozhodla poloha vozu po 6 minutách. Lidé se u vozu drží víc než boti, takže dotlačení bude častější.
   - Pole vozu tlumí štíty: kdo stojí do 8 m od vozu (`CONVOY.r`), dostane z každého štítu jen polovinu (`CONVOY.shield`). Boti-střelci (preferovaná vzdálenost aspoň 6 m) se od vozu nevzdalují a střílí od něj, boti na blízko smí odběhnout za soupeřem do 6 m.
@@ -338,7 +341,10 @@ Kdo už měl schopnost na úrovni 20 a hrál dál, má nasbírané body započí
 - **Menu:** ukázkový zápas za hubem a místností se kreslí jen 30× za sekundu. Volba „Živé pozadí menu“ ho úplně zastaví (obraz se pak obnoví jednou za sekundu).
 - **Záře (bloom)** se počítá od polovičního rozlišení dolů (viz Grafika).
 - **Střely** sdílejí jednu geometrii a materiál podle barvy a krátké efekty (kruhy, záblesky, paprsky) vracejí materiály do zásobníku, místo aby se pro každý zásah tvořily nové.
-- **Automatické snížení rozlišení** se nespouští, když hra jen drží limit 30 FPS.
+- **Automatické rozlišení** (`autoQuality` v `client.js`, stupně `AUTO` v `settings.js`): když zápas běží 5 s pod 80 % cíle (60 FPS nebo nastavený limit), ubere jeden stupeň. Nejdřív vzorky vyhlazování, pak rozlišení na 85, 72 a 60 %. Když ani nejnižší stupeň nepomůže, brzdí procesor a vše se vrátí.
+  - Měří skutečný čas mezi snímky. Dřív se počítadlo při snímku nad 50 ms nulovalo, takže zařízením pod 20 FPS nikdy nepomohlo.
+  - Stupeň se pamatuje týden pro stejnou grafickou kartu a kvalitu (`rel.aq`). Změna limitu, rozlišení nebo přepínače ho vynuluje.
+- **Grafická karta** v Nastavení → Grafika ukazuje, na čem prohlížeč kreslí. Na noteboocích se dvěma kartami bývá výchozí ta úsporná a stránka si výkonnou vynutit nemůže, musí ji zvolit hráč ve Windows.
 - **Průhledné oboustranné materiály** (neonové části hrdinů, záře, efekty) se kreslí jedním průchodem (`forceSinglePass`). Three.js je jinak kreslí dvakrát za snímek, zadní a přední stranu zvlášť, a pokaždé znovu ověřuje jejich shader; v profilu to byla největší jednotlivá položka.
 
 Změřeno v Edge bez okna (softwarové vykreslování, procesorové sekundy za 10 s):
@@ -500,6 +506,12 @@ Grafické jádro je v `public/gfx.js` (prosinec 2026). Povrchy, efekty a město 
 - **Efekty**: tvary ve `FX_GEO` mají přechod uložený v barvách vrcholů a kreslí se přes `fxMat`, obyčejné tvary přes `addMat`. Štíty a kopule používají `shellMat`, plochy na zemi `areaMat`.
 - **Ozdoby nad arénou** (prstence, bouřkové mraky) se ukazují jen za menu. V zápase by zakrývaly výhled.
 - **Výkon** změřený na integrované grafice AMD Radeon při 1440 × 900 bez limitu snímků: Neonové jádro asi 80 FPS (dřív 124), v nízké kvalitě asi 97 FPS. Limit 60 FPS tedy drží.
+- **Zrychlení** (prosinec 2026, integrovaná AMD Radeon, 1920 × 1080): snímek trvá 16 ms místo 22 až 24 ms, v boji 48 FPS místo 36. Obraz zůstal stejný:
+  - barvy ve formátu `R11F_G11F_B10F` (polovina paměti), asi 2,5 ms;
+  - měkké stíny čtou mapu stínů na většině míst 5× místo 16× (úprava `shadowmap_pars_fragment` v `gfx.js`);
+  - světlo, které na místo nedosvítí, se nepočítá (úprava `lights_fragment_begin`), na mapách se sedmi světly asi 2 ms;
+  - šum podlahy se čte z malého obrázku (`NOISE_TEX`), obloha, ulice a město se kreslí až po aréně.
+  - Měření: `nastroje/vykon.js` (co kolik stojí), `ab.js` (dvě varianty proti sobě) a `fps.js` (FPS v boji) v proměnné `JS` pro `foto.mjs … eval:<název>`. Měř vždy jen jednu věc najednou, jinak si testy berou grafiku navzájem.
 
 ### Modely z Blenderu
 
@@ -545,7 +557,7 @@ Hrdinové, nepřátelé, bossové a díly arén jsou od prosince 2026 modely ve 
 - Spojení je komprimované (permessage-deflate), jeden hráč tak potřebuje kolem 16 kB/s místo dřívějších 30 kB/s.
 - Ostatní jednotky se interpolují podle času serveru, ne podle okamžiku, kdy zpráva dorazila. Klient průběžně odhaduje posun hodin a kolísání sítě a podle něj volí zpoždění vykreslování (90–320 ms). Výkyvy sítě se tak neprojeví jako cukání. V náhledu sítě je vidět ping i výkyvy. Vlastní pohyb klient předpovídá a srovnává se serverem.
 - Návrat po výpadku: každý hráč dostane v místnosti náhodný klíč pro návrat (jen pro sebe). S ním se nové spojení vrátí na původní místo; staré, napůl mrtvé spojení server zavře, aniž by místo uvolnil. Bez klíče se do cizího místa dostat nejde.
-- Automatická kvalita: když hra běží pod 30 snímků za sekundu déle než 6 s, sníží se rozlišení vykreslování.
+- Automatická kvalita: viz Automatické rozlišení v části o výkonu.
 - `/api/status` ukazuje i zatížení serveru: `load.tickMs` (průměrný čas výpočtu kroku), `load.lateMs` (zpoždění smyčky) a `load.snapHz`. Když server nestíhá, zapíše do logu varování „Server nestíhá…“.
 - O zásazích, kořisti, odměnách, cenách a pravidlech stromu rozhoduje jen server. Sestavu během zápasu měnit nejde.
 - Kompenzace pingu: ke každému vstupu klient přidá čas světa, který právě vidí. Server si pamatuje polohy jednotek za posledních 0,4 s a základní útoky, střely a Rozpolcení vyhodnocuje proti poloze cíle v okamžiku, kdy na něj hráč mířil. Mířit dopředu tak není potřeba. Kompenzuje se nejvýš 300 ms, při horším spojení zbytek zpoždění zůstává.
