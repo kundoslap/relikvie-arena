@@ -1,5 +1,5 @@
 // Relikvie Aréna — client. Renders snapshots from the simulation (local for training, the server for online play).
-import './i18n.js';
+import {isEn} from './i18n.js';
 import * as THREE from 'three';
 import * as S from './sim.js';
 import {buildHero,buildNpc,buildBoss,buildArena,partGroup,HDR} from './models.js';
@@ -11,6 +11,7 @@ import * as Social from './social.js';
 import * as Snd from './audio.js';
 import * as Cfg from './settings.js';
 import {shareResult} from './share.js';
+import {AWAY,HOME} from './site.js';
 
 const {TICK,TEAM_COL,TEAM_NAME,CLASSES,MAPS,MODES,BOSSES,RARITIES}=S;
 const V3=THREE.Vector3,$=s=>document.querySelector(s);
@@ -571,6 +572,7 @@ canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;ndc.
 canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){isTouch=true;applyTouch();return}if(e.button===0)mouseDown=true;if(e.button===2&&inGame()&&!G.paused)G.pendingCast.push(6);ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1)});
 addEventListener('pointerup',e=>{if(e.button===0)mouseDown=false});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
+if(self!==top)canvas.addEventListener('wheel',e=>{if(inGame())e.preventDefault()},{passive:false});
 const inGame=()=>(G.mode==='off'||G.mode==='on')&&!G.ended;
 addEventListener('keydown',e=>{
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
@@ -586,6 +588,7 @@ addEventListener('keydown',e=>{
     if(e.code===Cfg.key('ping')){e.preventDefault();sendSignal(e.altKey?'danger':'here',aimPoint());return}
   }
   keys[e.code]=true;
+  if(inGame()&&!G.paused&&/^(Arrow|Space|Page|Home|End)/.test(e.code))e.preventDefault();
   if(!inGame()||G.paused||e.repeat)return;
   const cast=CAST_KEYS.findIndex(a=>Cfg.key(a)===e.code);
   if(cast>=0){e.preventDefault();G.pendingCast.push(cast)}
@@ -744,7 +747,7 @@ function tutUI(){
   const s=TUT_STEPS[T.i],extra=s.k==='skills'?` <b>${[0,1,2].filter(i=>T.used.has(i)).length} / 3</b>`:'';
   el.hidden=false;el.innerHTML=`<div class="tutp">${TUT_STEPS.map((_,i)=>`<i class="${i<T.i?'d':i===T.i?'c':''}"></i>`).join('')}</div>
     <small>VÝCVIK · KROK ${T.i+1} / ${TUT_STEPS.length}</small><b>${s.ti}</b><p>${s.tx()}${extra}</p><button class="ghost sm" type="button" id="tutSkip">Ukončit výcvik</button>`;
-  $('#tutSkip').onclick=()=>{G.tut=null;tutMarker(null);$('#hud').classList.remove('tut');tutUI();toHub()};
+  $('#tutSkip').onclick=()=>{store.set('tutDone',true);G.tut=null;tutMarker(null);$('#hud').classList.remove('tut');tutUI();toHub()};
 }
 // called every simulation tick with that tick's events
 function tutTick(ev){
@@ -772,7 +775,7 @@ function tutFinish(){
   if(T.acct)Hub.tutorialDone();
   $('#tutEnd').onclick=()=>{el.hidden=true;toHub()};
   // straight into a real match against easy bots, the natural next step after the last lesson
-  $('#tutPlay').onclick=()=>{el.hidden=true;hubCallbacks.solo({mode:'arena',map:'core',diff:'easy',cls:T.cls||Hub.playerClass(),name:T.name||'Ty'})};
+  $('#tutPlay').onclick=()=>{el.hidden=true;if(Hub.toLive())return;hubCallbacks[Hub.isOffline()?'local':'solo']({mode:'arena',map:'core',diff:'easy',cls:T.cls||Hub.playerClass(),name:T.name||'Ty'})};
 }
 
 // ---------- shooting range ----------
@@ -947,7 +950,7 @@ function voteHTML(L){
   const n=L.vote.counts,max=Math.max(0,...Object.values(n)),total=Object.values(n).reduce((a,b)=>a+b,0);
   return`<div><div class="lbl">Hlasování o mapě${total?` · ${total} ${total===1?'hlas':total<5?'hlasy':'hlasů'}`:''}</div>
     <div class="vote" id="lVote">${Object.keys(n).map(k=>`<button type="button" data-vote="${k}" aria-pressed="${L.vote.mine===k}" class="${max&&n[k]===max?'lead':''}">
-      <img src="/maps/${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${MAPS[k].name}</b><small>${n[k]} ${n[k]===1?'hlas':n[k]>1&&n[k]<5?'hlasy':'hlasů'}</small><i style="width:${total?n[k]/total*100:0}%"></i></button>`).join('')}</div>
+      <img src="maps/${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${MAPS[k].name}</b><small>${n[k]} ${n[k]===1?'hlas':n[k]>1&&n[k]<5?'hlasy':'hlasů'}</small><i style="width:${total?n[k]/total*100:0}%"></i></button>`).join('')}</div>
     <p class="help">${L.vote.mine?'Hlas můžeš změnit.':'Klikni na mapu, kterou chceš hrát.'} Vyhraje mapa s nejvíc hlasy, při shodě rozhodne los. Bez hlasů zůstane ${MAPS[L.map].name}.</p></div>`;
 }
 function renderLobby(){
@@ -963,7 +966,7 @@ function renderLobby(){
     document.querySelectorAll('#lDiff button').forEach(b=>b.onclick=()=>wsSend({type:'cfg',diff:b.dataset.v}))}
   else $('#lobbyCfg').innerHTML=`<div style="display:grid;gap:10px">
     ${L.quick?`<div class="lbl" style="margin:0;color:var(--gold);font-size:13px">Rychlá hra · ${esc(M.name)}</div>`:seg('lMode',Object.entries(MODES).map(([k,m])=>[k,m.name]),L.mode)}
-    ${L.vote?voteHTML(L):seg('lMap',M.maps.map(k=>[k,MAPS[k].name]),L.map)+`<div class="mappv"><img src="/maps/${L.map}.jpg" alt="" loading="lazy" onerror="this.remove()"><p class="help">${MAPS[L.map].desc}</p></div>`}
+    ${L.vote?voteHTML(L):seg('lMap',M.maps.map(k=>[k,MAPS[k].name]),L.map)+`<div class="mappv"><img src="maps/${L.map}.jpg" alt="" loading="lazy" onerror="this.remove()"><p class="help">${MAPS[L.map].desc}</p></div>`}
     ${L.mode==='boss'?seg('lBoss',Object.entries(BOSSES).map(([k,b])=>[k,b.name]),L.boss):''}
     ${seg('lDiff',[['easy','Lehká'],['normal','Normální'],['hard','Těžká']],L.diff)}
     ${L.rules?rulesHTML(L,seg):''}
@@ -991,7 +994,7 @@ function renderLobby(){
 }
 $('#lobbyStart').onclick=()=>wsSend({type:'start'});
 $('#lobbyLeave').onclick=()=>toHub();
-$('#copyBtn').onclick=async()=>{const url=location.origin+location.pathname+'?room='+(G.lobby?.code||'');
+$('#copyBtn').onclick=async()=>{const url=HOME+'/?room='+(G.lobby?.code||'');
   try{await navigator.clipboard.writeText(url);$('#copyBtn').textContent='Zkopírováno'}catch{$('#copyBtn').textContent=url}
   setTimeout(()=>$('#copyBtn').textContent='Kopírovat pozvánku',2500)};
 
@@ -1139,7 +1142,7 @@ function buildSlots(){
   const T={...S.TACTICS[s0.tac],cost:0},E={...S.EVADES[s0.k],cost:0},SC={...S.SECONDARY[s0.k],cost:0};
   [...s0.defs,C.ult,T,E,SC].forEach((s,i)=>{
     const w=document.createElement('div');w.className='slotwrap';
-    w.innerHTML=`<button type="button" class="slot${i===3?' ult':i===4?' tac':i===5?' eva':i===6?' sec':''}" style="--c:${i===3?'#ffc66d':i===4?'#9fd8ff':i===5?'#e4d2ff':i===6?'#ffffff':C.css}" aria-label="${s.name}"><span class="k">${i===6?'PTM'+(Cfg.key('sec')?' · '+esc(Cfg.keyLabel(Cfg.key('sec'))):''):esc(Cfg.keyLabel(Cfg.key(CAST_KEYS[i])))}</span>${svg(s.icon)}${i<3?`<span class="c">${s.cost}</span>`:''}<span class="t"></span></button>
+    w.innerHTML=`<button type="button" class="slot${i===3?' ult':i===4?' tac':i===5?' eva':i===6?' sec':''}" style="--c:${i===3?'#ffc66d':i===4?'#9fd8ff':i===5?'#e4d2ff':i===6?'#ffffff':C.css}" aria-label="${s.name}"><span class="k">${i===6?(isEn?'RMB':'PTM')+(Cfg.key('sec')?' · '+esc(Cfg.keyLabel(Cfg.key('sec'))):''):esc(Cfg.keyLabel(Cfg.key(CAST_KEYS[i])))}</span>${svg(s.icon)}${i<3?`<span class="c">${s.cost}</span>`:''}<span class="t"></span></button>
       <div class="tip"><b>${s.name}</b>${s.desc}${i<3?`<br><small>${s.cost} energie · čekání ${s.cd} s</small>`:i===4?`<br><small>Taktická akce · čekání ${s.cd} s · bez energie</small>`:i===5?`<br><small>Úskok · čekání ${String(s.cd).replace('.',',')} s · bez energie · ve směru pohybu</small>`:i===6?`<br><small>Sekundární útok · pravé tlačítko myši · čekání ${s.cd} s · bez energie</small>`:'<br><small>Nabíjí se poškozením a časem</small>'}</div>`;
     w.firstElementChild.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(inGame()&&!G.paused)G.pendingCast.push(i)});
     el.appendChild(w);
@@ -1628,7 +1631,7 @@ if(TRAILER){startTrailer();trailerTip()}else startAttract();
 frame();
 window.__booted=true; // the load-failure note in index.html checks this
 // in trailer mode the hub still loads (settings, sounds) but nothing is shown and no match is resumed
-Hub.init(hubCallbacks).then(()=>{if(!TRAILER){resumeAfterReload();hello()}});
+Hub.init(hubCallbacks).then(()=>{if(!TRAILER&&!AWAY){resumeAfterReload();hello()}});
 // Počítadlo hráčů: once a day the browser tells the server it was here: new or returning, signed in, touch device.
 // It keeps only the day of its last visit, no identifier (the server side is described in stats.js).
 // Where the visit came from, read before the address is cleaned up: ?src= of a promotion link (e.g. ?src=reddit),
@@ -1643,6 +1646,6 @@ function hello(){try{
   const today=S.dayKey(),last=store.get('lastVisit',null);if(last===today)return;store.set('lastVisit',today);
   fetch('/api/hello',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({r:last?1:0,acc:!!store.get('token',null),mob:matchMedia('(pointer:coarse)').matches,src:visitSource()})}).catch(()=>{})}catch{}}
 // installable app: the service worker keeps a copy of the game for offline training
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('/sw.js').catch(e=>console.warn('Service worker:',e.message));
+if(!AWAY&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('/sw.js').catch(e=>console.warn('Service worker:',e.message));
 // local test harnesses read the game state; the live site does not expose it
 if(location.hostname==='localhost')window.__arena=G;

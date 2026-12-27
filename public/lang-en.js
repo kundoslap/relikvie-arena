@@ -2617,4 +2617,15 @@ export default {"Neonová aréna 3 proti 3, kooperace proti bossům, hodnocená 
 "Po porážce bosse se výsledky ukážou až ve chvíli, kdy dopadne na zem.":"After a boss is defeated, the results appear only once it has hit the ground.",
 "Váhu svého hrdiny najdeš v jeho statistikách.":"You can find the weight of your hero in the hero stats.",
 "Úder do 3,5 m před tebou: 110 % útoku, odhození asi o 3,5 m (lehkého dál, těžkého míň) a zpomalení na 1 s. Dá ti štít 20. Na citadele shodí soupeře z okraje.":"A strike up to 3.5 m in front of you: 110 % attack, about 3.5 m knockback (a light enemy farther, a heavy one less) and a 1 s slow. Gives you a 20 shield. On the citadel it knocks enemies off the edge.",
-"Odhodí soupeře asi o 6 m (lehké dál, těžké míň) a omráčí je na 0,6 s.":"Knocks enemies back about 6 m (light ones farther, heavy ones less) and stuns them for 0.6 s."};
+"Odhodí soupeře asi o 6 m (lehké dál, těžké míň) a omráčí je na 0,6 s.":"Knocks enemies back about 6 m (light ones farther, heavy ones less) and stuns them for 0.6 s.",
+"Server se probouzí":"The server is waking up",
+"Trvá to asi minutu. Online hra s ostatními, účty a postup se pak zapnou samy.":"It takes about a minute. Online play, accounts and progress then switch on by themselves.",
+"Bez registrace, rovnou do hry proti botům.":"No sign-up, straight into a match against bots.",
+"Server se probouzí, online hra se pak zapne sama.":"The server is waking up, online play then switches on by itself.",
+"zpomalen":"slowed",
+"doma":"at base",
+"unesena · {}":"taken · {}",
+"Vůz":"Cart",
+"hlas":"vote",
+"hlasy":"votes",
+"Šance na vzácnost: {}":"Rarity odds: {}"};

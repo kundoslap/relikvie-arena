@@ -282,7 +282,7 @@ export function rimLight(m,color,k=1){const c=new THREE.Color(color).multiplySca
 // worn edges and the shade of the part. Seams, grime and the weave of the suit come from one small texture that is laid
 // over the model in its rest position, so it stays on the plates while the hero moves. pat = [seams, grime, weave].
 const detailTex=new THREE.Texture();detailTex.wrapS=detailTex.wrapT=THREE.RepeatWrapping;detailTex.anisotropy=4;let detailOn=null;
-export function loadDetail(on){if(detailOn!==null)return;detailOn=on;if(!on)return;const im=new Image();im.onload=()=>{detailTex.image=im;detailTex.needsUpdate=true;detailTex.userData.ready=true};im.src='/models/detail.png'}
+export function loadDetail(on){if(detailOn!==null)return;detailOn=on;if(!on)return;const im=new Image();im.onload=()=>{detailTex.image=im;detailTex.needsUpdate=true;detailTex.userData.ready=true};im.src='models/detail.png'}
 const ready=new Uint8Array([0,0,0,255]),blankTex=new THREE.DataTexture(ready,1,1);blankTex.needsUpdate=true;
 export function armorLight(m,color,k,pat){
   const c=new THREE.Color(color).multiplyScalar(k),tex={value:blankTex},p=new THREE.Vector3(...pat);m.vertexColors=true;

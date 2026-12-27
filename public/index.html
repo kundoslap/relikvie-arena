@@ -26,12 +26,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!-- fonts and three.js are served by our own server from npm packages (see VENDOR in server.js) -->
-<link rel="stylesheet" href="/vendor/fonts.css">
+<link rel="stylesheet" href="vendor/fonts.css">
 <!-- the import map must come before any module load or preload, otherwise Firefox ignores it -->
 <script type="importmap">
-{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}
+{"imports":{"three":"./vendor/three@0.160.0/build/three.module.js","three/addons/":"./vendor/three@0.160.0/examples/jsm/"}}
 </script>
-<link rel="modulepreload" href="/vendor/three@0.160.0/build/three.module.js">
+<link rel="modulepreload" href="vendor/three@0.160.0/build/three.module.js">
 <style>
 /* Layout: full-bleed 3D arena, HUD pinned to the safe-area corners; hub and menus are scrims over a live bot match. */
 :root{
@@ -650,6 +650,7 @@ body.touch #wheel{bottom:auto;top:calc(var(--gt) + 56px)}
 /* tutorial */
 #hud.tut .top,#hud.tut #modeBar,#hud.tut #relicInfo{display:none}
 #tut{position:fixed;top:var(--gt);left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 32px));display:grid;gap:6px;padding:12px 16px;background:var(--solid);border:1px solid var(--gold);border-radius:var(--rad-s);box-shadow:0 0 30px rgba(255,198,109,.18);box-sizing:border-box;z-index:5}
+body:has(#pause:not([hidden])) #tut{visibility:hidden}
 #tut small{font-size:11px;letter-spacing:.1em;color:var(--gold)}
 #range{position:fixed;top:calc(var(--gt) + 64px);right:calc(var(--gr) + 12px);width:250px;display:grid;gap:8px;padding:12px 14px;background:var(--solid);border:1px solid var(--gold);border-radius:var(--rad-s);box-sizing:border-box;z-index:5}
 #range small{font-size:11px;letter-spacing:.1em;color:var(--gold)}#range p{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
@@ -846,8 +847,8 @@ body.trailer>*:not(#stage):not(#trailerTip){display:none!important}
         +'<button type="button" onclick="location.reload()" style="margin-top:8px;padding:10px 20px;font-weight:700;border:0;border-radius:3px;background:#ffc66d">Obnovit / Reload</button></div>';
       document.body.appendChild(shown);
       // which of the game's files the server does not have (the usual cause: a file left out of an upload)
-      var files=['client.js','i18n.js','lang-en.js','share.js','hub.js','data.js','sim.js','gfx.js','models.js','heroes.js','social.js','audio.js','sounds.js','settings.js','vendor/three@0.160.0/build/three.module.js','vendor/three@0.160.0/examples/jsm/postprocessing/Pass.js'];
-      Promise.all(files.map(function(f){return fetch('/'+f,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?null:f},function(){return f})})).then(function(miss){
+      var files=['client.js','i18n.js','lang-en.js','share.js','site.js','hub.js','data.js','sim.js','gfx.js','models.js','heroes.js','social.js','audio.js','sounds.js','settings.js','vendor/three@0.160.0/build/three.module.js','vendor/three@0.160.0/examples/jsm/postprocessing/Pass.js'];
+      Promise.all(files.map(function(f){return fetch(f,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?null:f},function(){return f})})).then(function(miss){
         miss=miss.filter(Boolean);var p=document.createElement('p');p.style.cssText='color:#ff8fa8;font-weight:700';
         p.textContent=miss.length?'Na serveru chybí: '+miss.join(', '):'Všechny soubory hry na serveru jsou.';shown.firstChild.appendChild(p)})}
     setTimeout(check,1000)}

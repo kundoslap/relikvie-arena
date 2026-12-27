@@ -95,6 +95,10 @@ export const SECONDARY={
   hook:{name:'Trhnutí',cd:6,icon:'hook',desc:'Krátký hák na 9 m: 80 % útoku a přitáhne zasaženého soupeře o 3 m k tobě.'}};
 // "Novinky" in the hub, newest first; id marks what a player has already seen
 export const CHANGELOG=[
+  {id:'2026-12zn',title:'Příprava na itch.io a drobné opravy',items:[
+    'Hra jde vložit do stránky itch.io. Když server zrovna spí, dá se mezitím hrát výcvik a zápas s boty.',
+    'Pauza už se neschovává pod panelem výcviku. Kdo výcvik ukončí, tomu ho Hrát hned příště nespustí znovu.',
+    'Anglická verze: přeložené chybějící texty při zápase, třeba zpomalení a stav relikvií v Únosu relikvie.']},
   {id:'2026-12zm',title:'Váha a setrvačnost',items:[
     'Každá postava, nepřítel i boss teď něco váží. Lovec má 78 kg a vyrazí i zastaví skoro hned, Strážce má 168 kg a rozjíždí se déle. Archon má 1 600 kg a zabrzdit mu chvíli trvá.',
     'Odhození už není skok na jiné místo. Soupeř po ráně klouže po podlaze, lehký dál a těžký míň, a o zeď se zarazí. Bossové rány trochu cítí taky.',

@@ -2,6 +2,7 @@
 // the game) and hands it to the phone's share sheet. Where sharing files is not possible (most desktops) the card is
 // saved as a JPEG and the text with the link goes to the clipboard. Nothing is uploaded anywhere.
 import {CLASSES} from './data.js';
+import {HOME,HOST} from './site.js';
 import {t,isEn} from './i18n.js';
 
 const W=1200,H=630;
@@ -43,7 +44,7 @@ export function drawCard(o){
   // call to action
   g.fillStyle='#ffc66d';round(g,60,548,420,52,26);g.fill();
   g.font=`800 24px ${FONT_D}`;g.fillStyle='#1a1206';g.fillText(fit(g,t('Hraj zdarma v prohlížeči').toUpperCase(),380),84,582);
-  g.font=`500 22px ${FONT_B}`;g.fillStyle='#9fb2ff';g.fillText(location.host,504,582);
+  g.font=`500 22px ${FONT_B}`;g.fillStyle='#9fb2ff';g.fillText(HOST,504,582);
   return cv;
 }
 function fit(g,s,max){s=String(s??'');if(g.measureText(s).width<=max)return s;while(s.length>1&&g.measureText(s+'…').width>max)s=s.slice(0,-1);return s+'…'}
@@ -51,7 +52,7 @@ function round(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,
 const num=v=>Math.round(+v||0).toLocaleString(isEn?'en-US':'cs-CZ');
 
 // src=share lets the player counter tell how many visits came from shared cards
-export const shareUrl=()=>location.origin+(isEn?'/?lang=en&src=share':'/?src=share');
+export const shareUrl=()=>HOME+(isEn?'/?lang=en&src=share':'/?src=share');
 export function shareText(o){
   const main=o.pve?`${num(o.st.nk)} ${t('zničení NPC')}`:`${num(o.st.ki)} ${t('zničení')}`;
   return `${o.title} · ${o.sub} · ${main}${o.mvp?' · MVP':''}. ${t('Zkus mě porazit:')}`;

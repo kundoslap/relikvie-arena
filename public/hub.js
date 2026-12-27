@@ -4,6 +4,7 @@ import * as Social from './social.js';
 import * as Snd from './audio.js';
 import * as Cfg from './settings.js';
 import {isEn} from './i18n.js';
+import {AWAY,HOME,awake,goLive} from './site.js';
 
 const $=s=>document.querySelector(s);
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,6 +52,7 @@ const num=n=>Math.round(n).toLocaleString('cs-CZ');
 const store={get(k,d){try{const v=localStorage.getItem('rel.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('rel.'+k,JSON.stringify(v))}catch{}}};
 
 {const r=new URLSearchParams(location.search).get('ref');if(D.REF_RE.test(r||'')&&!(store.get('ref',null)?.at>Date.now()-30*864e5))store.set('ref',{c:r,at:Date.now()})}
+if(new URLSearchParams(location.search).get('tut')==='1')store.set('tutDone',true);
 const refCode=()=>{const r=store.get('ref',null);return r&&D.REF_RE.test(r.c||'')&&r.at>Date.now()-30*864e5?r.c:null};
 export const H={token:store.get('token',null),profile:null,guest:false,offline:false,tab:'play',cb:null,
   cls:store.get('cls','striker'),play:store.get('play',{mode:'arena',map:'core',boss:'collector',diff:'normal'}),guestName:store.get('nick',''),
@@ -80,17 +82,36 @@ export const isOffline=()=>H.offline;
 export function setProfile(p){if(p){H.profile=p;H.cls=p.cls||H.cls}}
 
 export async function init(cb){
-  H.cb=cb;
+  H.cb=cb;if(AWAY){H.offline=H.waking=true;wake();return showAuth()}
   try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw 0;await r.json()}catch{H.offline=true}
   if(!H.offline&&H.token){try{H.profile=(await api('/api/me')).profile;H.cls=H.profile.cls;return showHub()}catch{}}
   showAuth();
 }
 
+// ---------- the stand-in copy on another web (see site.js) ----------
+// Asks until the server answers, then reloads: the first script of the page opens the live game. A match in progress is
+// played to the end, the reload waits for the way back to the menu.
+async function wake(){
+  const t0=Date.now();
+  while(Date.now()-t0<15*60000){
+    if(await awake()){H.live=true;if(!$('#auth').hidden||!$('#hub').hidden)goLive();return}
+    if(H.waking&&Date.now()-t0>3*60000){H.waking=false;if(!$('#auth').hidden)showAuth();else if(!$('#hub').hidden)renderHub()}
+    await new Promise(r=>setTimeout(r,3000))}
+}
+
+export const toLive=()=>{if(H.live)goLive();return!!H.live};
+
 // ---------- sign-in ----------
 let authMode='login';
 export function showAuth(){
+  if(H.live)return goLive();
   H.cb.showOnly('auth');
   const b=$('#authBody');
+  if(H.waking){
+    b.innerHTML=`<div class="authbox now"><button class="go big" id="nowBtn" type="button">Hrát hned</button><p class="help">Bez registrace, rovnou do hry proti botům.</p></div>
+      <div class="authbox"><b>Server se probouzí</b><p class="help">Trvá to asi minutu. Online hra s ostatními, účty a postup se pak zapnou samy.</p></div>`;
+    $('#nowBtn').onclick=()=>playNow('');return;
+  }
   if(H.offline){
     b.innerHTML=`<div class="authbox"><b>Server není dostupný</b><p class="help">Účty, inventář, tržiště a online hra fungují, jen když stránku otevřeš ze spuštěného serveru Relikvie Aréna. Bez něj si můžeš zahrát trénink proti botům ve všech režimech, postup se ale neukládá.</p>
       <div><button class="go" id="offBtn" type="button">Trénink proti botům</button></div></div>`;
@@ -136,13 +157,13 @@ function playNow(typed){
   const room=roomFromUrl(),o={cls:H.cls,name};
   if(room)return H.cb.join(room,o);
   if(!store.get('tutDone',false))return H.cb.tutorial({...o,account:false});
-  H.cb.solo({mode:'arena',map:'core',diff:'easy',...o});
+  H.cb[H.offline?'local':'solo']({mode:'arena',map:'core',diff:'easy',...o});
 }
 async function logout(){Social.disconnect();try{await api('/api/logout',{})}catch{}H.token=null;store.set('token',null);H.profile=null;H.guest=false;showAuth()}
 
 // ---------- hub frame ----------
 const TABS=[['play','Hrát'],['campaign','Kampaň'],['goals','Cíle'],['pass','Průkaz'],['ach','Úspěchy'],['hero','Postava'],['prof','Profese'],['tree','Dovednosti'],['mastery','Mistrovství'],['inv','Inventář'],['forge','Dílna'],['market','Tržiště'],['shop','Obchod'],['friends','Přátelé'],['guild','Klan'],['stats','Statistiky'],['top','Žebříček']];
-export function showHub(tab){if(tab)H.tab=tab;if(H.profile&&!H.offline)Social.connect(H.token);H.cb.showOnly('hub');renderHub();
+export function showHub(tab){if(H.live)return goLive();if(tab)H.tab=tab;if(H.profile&&!H.offline)Social.connect(H.token);H.cb.showOnly('hub');renderHub();
   if(!H.newsChecked){H.newsChecked=true;setTimeout(()=>{if(!$('#hub').hidden)newsOnStart()},700)}}
 export function tutorialDone(){if(H.profile&&!H.profile.tutorial)act('tutorialDone',{},j=>j.already?'':`Odměna za výcvik: +${num(j.credits)} kreditů a ${j.item.name}.`)}
 export function joinRoom(code){H.cb.join(code,{cls:H.cls,name:H.profile?H.profile.nick:H.guestName||'Host'})}
@@ -152,7 +173,7 @@ export function renderHub(){
   $('#hubTop').innerHTML=p?`<div class="who"><div class="lvl">${p.level}</div><div><div class="nick">${esc(p.nick)}${p.title?` <small class="help" style="color:var(--gold)">◇ ${esc(p.title)}</small>`:''}</div>
       <div class="xpbar" title="${p.xpNext?`${num(p.xp)} / ${num(p.xpNext)} zkušeností`:'Maximální úroveň'}"><i style="width:${p.xpNext?Math.min(100,p.xp/p.xpNext*100):100}%"></i></div></div></div>
     <div class="btns"><div class="cred">${num(p.credits)} <small>KREDITŮ</small></div>${sndBtn()}<button class="ghost sm" id="logoutBtn" type="button">Odhlásit</button></div>`
-    :`<div class="who"><div class="nick">${H.offline?'Offline trénink':'Host'}</div><small class="help">${H.offline?'Postup se neukládá.':'Bez účtu se postup neukládá.'}</small></div>
+    :`<div class="who"><div class="nick">${H.offline?'Offline trénink':'Host'}</div><small class="help">${H.waking?'Server se probouzí, online hra se pak zapne sama.':H.offline?'Postup se neukládá.':'Bez účtu se postup neukládá.'}</small></div>
     <div class="btns">${sndBtn()}${H.offline?'':'<button class="ghost sm" id="loginBtn" type="button">Přihlásit nebo založit účet</button>'}</div>`;
   $('#cfgBtn').onclick=()=>Cfg.open();bindAppBtn();$('#newsBtn').onclick=newsDialog;
   $('#sndBtn').onclick=()=>{const P=$('#sndPop');P.hidden=!P.hidden;if(!P.hidden){P.innerHTML=Snd.panelHTML();Snd.bindPanel(P)}};
@@ -171,7 +192,7 @@ const standalone=()=>matchMedia('(display-mode: standalone), (display-mode: full
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)&&!window.MSStream;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(!$('#hub').hidden)renderHub()});
 addEventListener('appinstalled',()=>{installEvt=null;toast('Relikvie je nainstalovaná. Najdeš ji mezi aplikacemi.');if(!$('#hub').hidden)renderHub()});
-const appBtn=()=>standalone()?'':installEvt||isIOS?'<button class="go sm" id="appBtn" type="button">Nainstalovat</button>':'';
+const appBtn=()=>standalone()||AWAY||self!==top?'':installEvt||isIOS?'<button class="go sm" id="appBtn" type="button">Nainstalovat</button>':'';
 function bindAppBtn(){const b=$('#appBtn');if(!b)return;b.onclick=async()=>{
   if(installEvt){installEvt.prompt();const r=await installEvt.userChoice.catch(()=>null);if(r?.outcome==='accepted')installEvt=null;renderHub()}
   else toast('Na iPhonu: v Safari klepni na Sdílet a pak na „Přidat na plochu“.')}}
@@ -223,13 +244,13 @@ function classDetail(k){
   const c=D.CLASSES[k],lab=['Výdrž','Útok','TECH','Rychlost'];
   const rows=H.profile?derived(k).rows.map(([a,b])=>`<div class="stat">${a}<b>${b}</b></div>`).join(''):c.bars.map((v,i)=>`<div class="stat">${lab[i]}<i style="--v:${v*100}%"></i></div>`).join('')+`<div class="stat">Váha<b>${c.mass} kg</b></div>`;
   return`<div class="detail" style="--c:${c.css}"><p class="hlore"><b translate="no">${c.hero||c.name}</b> · ${c.lore||c.role}</p><div class="stats">${rows}<p class="talent"><b>${c.talent}.</b> ${c.talentDesc}<br><b>Relikvie.</b> ${c.relic}</p></div>
-    <div class="skl"><div class="sk"><kbd>LMB</kbd><div><b>${c.basic.name}</b>${c.basic.type==='melee'?'Úder na blízko do oblouku.':'Rychlá střela na dálku.'} <span style="color:${D.DOTS[c.basic.dot?.kind]?.color||'inherit'}">${D.basicFxText(k)}</span></div></div>
+    <div class="skl"><div class="sk"><kbd>${isEn?'LMB':'LTM'}</kbd><div><b>${c.basic.name}</b>${c.basic.type==='melee'?'Úder na blízko do oblouku.':'Rychlá střela na dálku.'} <span style="color:${D.DOTS[c.basic.dot?.kind]?.color||'inherit'}">${D.basicFxText(k)}</span></div></div>
     ${c.skills.map((s,i)=>`<div class="sk"><kbd>${'QER'[i]}</kbd><div><b>${s.name}</b>${s.desc} <small>${s.cost} en · ${s.cd} s</small></div></div>`).join('')}
     <div class="sk"><kbd class="u">F</kbd><div><b>${c.ult.name}</b>${c.ult.desc}</div></div></div></div>`;
 }
 // a hero added lately carries a NOVÝ badge until you pick it once or its date passes
 const isNewCls=k=>{const d=D.NEW_CLASSES?.[k];return!!d&&Date.now()<Date.parse(d)&&!store.get('tried',[]).includes(k)};
-const classCards=()=>`<div class="classes">${Object.entries(D.CLASSES).map(([k,c])=>`<button type="button" class="cc" data-k="${k}" style="--c:${c.css}" aria-pressed="${k===H.cls}"><span class="cpic"><img src="/art/${k}.jpg" alt="" loading="lazy" onerror="this.remove()">${svg(k)}</span><b>${c.name}${isNewCls(k)?'<span class="newTag">NOVÝ</span>':''}</b><i class="hname" translate="no">${c.hero||''}</i><small>${c.role}</small></button>`).join('')}</div>`;
+const classCards=()=>`<div class="classes">${Object.entries(D.CLASSES).map(([k,c])=>`<button type="button" class="cc" data-k="${k}" style="--c:${c.css}" aria-pressed="${k===H.cls}"><span class="cpic"><img src="art/${k}.jpg" alt="" loading="lazy" onerror="this.remove()">${svg(k)}</span><b>${c.name}${isNewCls(k)?'<span class="newTag">NOVÝ</span>':''}</b><i class="hname" translate="no">${c.hero||''}</i><small>${c.role}</small></button>`).join('')}</div>`;
 const bindClassCards=()=>document.querySelectorAll('#hubBody .cc').forEach(b=>b.onclick=()=>setCls(b.dataset.k));
 export function itemCard(it,o={}){
   if(!it)return`<div class="item empty"><b>${o.slot?D.SLOTS[o.slot].name:'Prázdné'}</b><small>Prázdný slot</small></div>`;
@@ -267,8 +288,8 @@ function tabPlay(){
     <section class="panel"><h3>Povolání</h3>${classCards()}${classDetail(H.cls)}</section>
     <section class="panel"><h3>Režim</h3>
       <div class="modes">${Object.entries(D.MODES).map(([k,m])=>`<button type="button" class="mc" data-mode="${k}" aria-pressed="${k===P.mode}"><span class="tag">${m.pvp?`PVP · ${m.team||3} PROTI ${m.team||3}`:'KOOPERACE · AŽ 4'}</span>${k===FD.mode?`<span class="tag feat">REŽIM DNE +${fPct} %</span>`:''}<b>${m.name}</b><small>${m.desc}${m.mutators?`<br><span style="color:var(--gold)">Tento týden: ${D.mutatorsOfWeek().map(x=>D.MUTATORS[x].name).join(' + ')}</span>`:''}</small></button>`).join('')}</div>
-      <div><div class="lbl">Mapa</div><div class="chips">${M.maps.map(k=>`<button type="button" class="chip mapc" data-map="${k}" aria-pressed="${k===P.map}"><img src="/maps/${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${D.MAPS[k].name}</b><small>${D.MAPS[k].desc}</small></button>`).join('')}</div></div>
-      ${P.mode==='boss'?`<div><div class="lbl">Boss</div><div class="chips">${Object.entries(D.BOSSES).map(([k,b])=>`<button type="button" class="chip bossc" data-boss="${k}" aria-pressed="${k===P.boss}"><img src="/art/boss-${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${b.name} · ${b.title}</b><small>${b.desc}</small></button>`).join('')}</div></div>`:''}
+      <div><div class="lbl">Mapa</div><div class="chips">${M.maps.map(k=>`<button type="button" class="chip mapc" data-map="${k}" aria-pressed="${k===P.map}"><img src="maps/${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${D.MAPS[k].name}</b><small>${D.MAPS[k].desc}</small></button>`).join('')}</div></div>
+      ${P.mode==='boss'?`<div><div class="lbl">Boss</div><div class="chips">${Object.entries(D.BOSSES).map(([k,b])=>`<button type="button" class="chip bossc" data-boss="${k}" aria-pressed="${k===P.boss}"><img src="art/boss-${k}.jpg" alt="" loading="lazy" onerror="this.remove()"><b>${b.name} · ${b.title}</b><small>${b.desc}</small></button>`).join('')}</div></div>`:''}
       <div><div class="lbl">Obtížnost</div><div class="seg" id="pDiff">${[['easy','Lehká'],['normal','Normální'],['hard','Těžká']].map(([k,n])=>`<button type="button" data-d="${k}" aria-pressed="${k===P.diff}">${n}</button>`).join('')}</div>
         <p class="help">${H.profile?'Těžší obtížnost dává víc zkušeností a kreditů (lehká ×0,6, těžká ×1,35).':''}${H.profile?.firstWinReady?` <span class="fwin">◆ Bonus za první výhru dne čeká: +${D.FIRST_WIN.xp} zkušeností a +${D.FIRST_WIN.cr} kreditů</span>`:H.profile?' <span class="help">Bonus za první výhru dne už máš, další bude zítra.</span>':''}</p></div>
       <div class="btns"><button class="go" id="soloBtn" type="button">${H.offline?'Spustit trénink':'Hrát s boty'}</button><button class="ghost" id="tutBtn2" type="button">Výcvik</button><button class="ghost" id="rangeBtn" type="button" title="Vyzkoušej svou sestavu na terčích s měřičem poškození">Střelnice</button></div>
@@ -341,7 +362,7 @@ export function netError(msg){const e=$('#netErr');if(e)e.textContent=msg;const 
 
 // ---------- Přátelé ----------
 function invitePanel(){
-  const p=H.profile;if(!p||H.offline)return'';const R=D.REFERRAL,link=`${location.origin}/?ref=${p.id}&src=pozvi`,r=p.ref||{joined:0,paid:0,log:[]};
+  const p=H.profile;if(!p||H.offline)return'';const R=D.REFERRAL,link=`${HOME}/?ref=${p.id}&src=pozvi`,r=p.ref||{joined:0,paid:0,log:[]};
   return`<section class="panel featured"><h3>Pozvi kamaráda</h3>
     <p class="help">Pošli kamarádovi svůj odkaz. Když si přes něj založí účet a dohraje do ${R.level}. úrovně, dostanete oba ${num(R.credits)} kreditů a vzácný implantát. Odměnu dostaneš nejvýš za ${R.max} kamarádů.</p>
     <div class="inline"><label class="field" style="flex:1">Tvůj odkaz<input id="refLink" readonly value="${esc(link)}"></label><button class="go" type="button" id="refCopy">Kopírovat odkaz</button>${navigator.share?'<button class="ghost" type="button" id="refShare">Sdílet</button>':''}</div>
@@ -353,7 +374,7 @@ function tabFriends(){
       <p class="help">Přátelé vidí, jestli jsi online a co hraješ, můžou se k tobě připojit do otevřené místnosti, pozvat tě do hry a psát ti soukromé zprávy. Hráče můžeš přidat i kliknutím na jeho jméno v chatu.</p></section>
     <div id="frList" class="grid2" style="align-items:start"></div>`;
   $('#refCopy')&&($('#refCopy').onclick=async()=>{const v=$('#refLink').value;try{await navigator.clipboard.writeText(v)}catch{$('#refLink').select();document.execCommand?.('copy')}toast('Odkaz zkopírován. Pošli ho kamarádovi.')});
-  $('#refShare')&&($('#refShare').onclick=()=>navigator.share({title:'Relikvie Aréna',text:'Zahraj si se mnou Relikvie Arénu, je zdarma v prohlížeči:',url:$('#refLink').value}).catch(()=>{}));
+  $('#refShare')&&($('#refShare').onclick=()=>navigator.share({title:'Relikvie Aréna',text:isEn?'Play Relikvie Aréna with me, it is free in the browser:':'Zahraj si se mnou Relikvie Arénu, je zdarma v prohlížeči:',url:$('#refLink').value}).catch(()=>{}));
   $('#frAdd').onsubmit=e=>{e.preventDefault();const n=$('#frNick').value.trim();if(!n)return;if(!Social.connected())return toast('Chat a přátelé se teprve připojují, zkus to za chvíli.',true);Social.fr('add',n);$('#frNick').value=''};
   friendList();
 }

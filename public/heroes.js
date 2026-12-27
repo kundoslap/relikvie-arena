@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import {loadDetail} from './gfx.js';
 
-const DIR='/models/',KEYS=['striker','guardian','technician','pyro','cryo','hook'];
+const DIR='models/',KEYS=['striker','guardian','technician','pyro','cryo','hook'];
 const TD=new TextDecoder();
 function parse(buf){
   const n=new DataView(buf).getUint32(4,true),H=JSON.parse(TD.decode(new Uint8Array(buf,8,n))),o=8+n;
